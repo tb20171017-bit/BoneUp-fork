@@ -1030,7 +1030,7 @@ float4 main(float2 uv : TEXCOORD) : COLOR
             foreach(string[] skin in Controller.CatSkins)breed.Items.Add(new ComboBoxItem {Content=skin[1],Tag=skin[0]});
             foreach(int value in new[]{3,4,5})scale.Items.Add(new ComboBoxItem {Content=value==3?"小":value==4?"中":"大",Tag=value});
             foreach(int value in new[]{25,45,60,90})task.Items.Add(new ComboBoxItem {Content="每 "+value+" 分钟提醒",Tag=value});
-            foreach(string[] item in new[]{new[]{"开始犯困","tired"},new[]{"低头打盹","doze"},new[]{"困得睡着","asleep"},new[]{"午饭","lunch"},new[]{"午睡","sleep"},new[]{"起床","wake"},new[]{"下班休息","offWork"},new[]{"加班陪伴","overtime"}})preview.Items.Add(new ComboBoxItem {Content=item[0],Tag=item[1]});
+            foreach(string[] item in new[]{new[]{"开始犯困","tired"},new[]{"低头打盹","doze"},new[]{"困得睡着","asleep"},new[]{"午饭","lunch"},new[]{"午睡","sleep"},new[]{"起床","wake"},new[]{"下班离开","offWork"},new[]{"加班陪伴","overtime"}})preview.Items.Add(new ComboBoxItem {Content=item[0],Tag=item[1]});
             preview.SelectedIndex=0;
             // A separate, silent simulation renders only on selection changes; no hooks or timer.
             var skinSim=new CatSim();skinSim.InitScene("work");skinSim.Active=true;skinSim.InputSync=false;skinSim.Focus=true;skinSim.HourMs=36000000;

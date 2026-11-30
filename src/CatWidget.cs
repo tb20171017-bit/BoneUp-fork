@@ -335,7 +335,7 @@ namespace BoneUp
         public double LifeCalm {get{return LifeHour>=18?.7:LifeHour>=13&&LifeHour<16?.5:0;}}
         public bool Resting {get{return breakStarted>0;}}
         public double BreakElapsed(double now){return Resting?Math.Max(0,now-breakStarted):0;}
-        public string LifeLabel {get{return Resting?"陪你休息":Scene=="nap"?"午睡中":Scene=="gone"?"下班休息":LifeHour>=18?"安静陪伴":LifeHour>=13&&LifeHour<16?"午后慢一点":"精神满满";}}
+        public string LifeLabel {get{return Resting?"陪你休息":Scene=="nap"?"午睡中":Scene=="gone"?"已下班":LifeHour>=18?"安静陪伴":LifeHour>=13&&LifeHour<16?"午后慢一点":"精神满满";}}
         public void EndBreak(bool announce=true) {
             if(!Resting)return;
             double now=Now(),elapsed=BreakElapsed(now);
@@ -1571,7 +1571,7 @@ namespace BoneUp
         }
 
         // ---------- scenes: work | lunch | nap | gone | overtime ----------
-        static readonly Dictionary<string, string> LOC = new Dictionary<string, string> { { "work", "desk" }, { "lunch", "desk" }, { "overtime", "desk" }, { "nap", "bed" }, { "gone", "bed" } };
+        static readonly Dictionary<string, string> LOC = new Dictionary<string, string> { { "work", "desk" }, { "lunch", "desk" }, { "overtime", "desk" }, { "nap", "bed" }, { "gone", "out" } };
         const double BED_X = 64;
         public string Scene = "work";
         string realScene = "work";
@@ -1686,6 +1686,7 @@ namespace BoneUp
             // Resting scenes always keep the cat on the visible stage, even after
             // an interrupted animation left an old mode or camera offset behind.
             if(want=="bed") {catMode="bed";camX=0;fx=27;return;}
+            if(want=="out") {catMode="none";camX=0;return;}
             if (loc != "desk") return;
             if (Scene == "lunch" && propBowl != 1)
             {
@@ -1705,6 +1706,7 @@ namespace BoneUp
         {
             if (!LOC.ContainsKey(sc)) return;
             Scene = sc; sceneSince = Now();
+            if(sc=="gone") {trSteps=null;trEnd=null;seatOv=null;actName=null;FinishUpStretch(Now());ReleaseHeldKeys();pendingKeys.Clear();FloatingKeys.Clear();camX=0;fx=27;}
             if(LOC[sc]=="bed") {
                 trSteps=null;trEnd=null;seatOv=null;actName=null;catActionStart=0;
                 FinishUpStretch(Now());ReleaseHeldKeys();pendingKeys.Clear();FloatingKeys.Clear();
