@@ -6,7 +6,7 @@ $root = Split-Path $PSScriptRoot -Parent
 if (!$OutputPath) { $OutputPath = Join-Path $root 'dist\BoneUp-source.zip' }
 $OutputPath = [IO.Path]::GetFullPath($OutputPath)
 New-Item -ItemType Directory -Path (Split-Path $OutputPath -Parent) -Force | Out-Null
-$files = @('LICENSE','README.md','CONTRIBUTING.md','.gitignore','.gitattributes','install.bat','uninstall.bat','src\BoneUp.cs','src\CatWidget.cs','src\build.bat','src\pack.ps1','scripts\install.ps1','scripts\uninstall.ps1')
+$files = @('LICENSE','README.md','CONTRIBUTING.md','.gitignore','.gitattributes','install.bat','uninstall.bat','src\BoneUp.cs','src\CatWidget.cs','src\build.bat','src\pack.ps1','scripts\install.ps1','scripts\uninstall.ps1','scripts\release.ps1')
 foreach ($asset in (Get-ChildItem -LiteralPath (Join-Path $root 'assets') -File -Recurse)) {
     $files += $asset.FullName.Substring($root.Length + 1)
 }

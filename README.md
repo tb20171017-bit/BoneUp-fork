@@ -2,6 +2,10 @@
 
 一只陪你工作的 Windows 桌面猫咪，也是一款久坐提醒工具。
 
+[![下载 Windows 版](https://img.shields.io/badge/下载_Windows_版-解压即用-D97757?style=for-the-badge&logo=windows&logoColor=white)](https://github.com/tb20171017-bit/BoneUp-fork/releases/latest/download/BoneUp-fork-Windows.zip)
+
+[直接下载 ZIP](https://github.com/tb20171017-bit/BoneUp-fork/releases/latest/download/BoneUp-fork-Windows.zip) · [版本说明与校验文件](https://github.com/tb20171017-bit/BoneUp-fork/releases/latest)
+
 ![猫咪敲键、UP 伸懒腰与鼠标跟随演示](docs/images/demo.gif)
 
 *14 秒循环演示：左右爪敲键 → UP 伸懒腰且计时继续 → 自然接回敲键 → 鼠标跟随。画面由当前版本的实际绘制与动画逻辑生成，输入为演示输入。*
@@ -33,13 +37,13 @@
 
 ## 安装与使用
 
-1. 点击仓库 **Code → Download ZIP**，把文件全部解压。
-2. 双击根目录的 `install.bat`，等待本地编译和安装完成。
+1. 点击上方 **下载 Windows 版**，下载 `BoneUp-fork-Windows.zip`。
+2. 全部解压到准备长期存放的文件夹，双击 `BoneUp.exe` 即可运行，**不需要自己编译**。请保留旁边的 `assets` 文件夹。
 3. 程序启动后，在桌面找到猫咪或在系统托盘找到 BoneUp。
 
-需要 Windows 10 / 11、.NET Framework 4.8 和 Windows PowerShell 5.1。安装器使用系统自带 C# 编译器，不下载第三方依赖，不需要管理员权限。当前版本没有代码签名。
+直接运行版需要 Windows 10 / 11 与 .NET Framework 4.8，不需要管理员权限。当前版本没有代码签名。
 
-安装目录为 `%LOCALAPPDATA%\BoneUp`，桌面和开始菜单会创建快捷方式；开机启动可在设置中关闭。
+直接运行版从解压目录启动；开机启动可在设置中关闭，移动文件夹前请先关闭开机启动。希望从源码安装的开发者仍可选择 **Code → Download ZIP**，解压后运行 `install.bat`；源码安装器需要 Windows PowerShell 5.1，会本地编译到 `%LOCALAPPDATA%\BoneUp` 并创建快捷方式。
 
 - 拖动猫咪调整位置；右键打开快捷菜单。
 - **UP**：重新开始一轮久坐计时，同时伸懒腰。
@@ -55,7 +59,7 @@
 
 键鼠同步通过 Windows 键盘钩子和鼠标状态驱动动画，按键名称仅在内存中短暂用于动画，不写入历史统计。可在设置里关闭键鼠同步或隐藏漂浮按键名称。
 
-卸载请运行 `uninstall.bat`，默认保留个人配置和统计。如需彻底移除，可自行备份后删除上述数据目录。
+直接运行版：关闭开机启动、退出程序后删除解压目录即可。源码安装版：运行 `uninstall.bat`。两种方式均保留个人配置和统计；如需彻底移除，可自行备份后删除上述数据目录。
 
 ## 从源码构建
 
@@ -85,6 +89,8 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\src\pack.ps1
 | `src/pack.ps1` | 生成源码分发包 |
 
 兼容系统编译器的 C# 5 语法；没有 NuGet 依赖。贡献流程见 [CONTRIBUTING.md](CONTRIBUTING.md)。
+
+维护者生成预编译运行包：`powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\release.ps1 -Version 1.2.0`。输出 `dist/BoneUp-fork-Windows.zip` 和 `dist/SHA256SUMS.txt`，用于 GitHub Release。
 
 ## 致谢与许可
 
