@@ -10,6 +10,9 @@ $files = @('LICENSE','README.md','CONTRIBUTING.md','.gitignore','.gitattributes'
 foreach ($asset in (Get-ChildItem -LiteralPath (Join-Path $root 'assets') -File -Recurse)) {
     $files += $asset.FullName.Substring($root.Length + 1)
 }
+foreach ($image in (Get-ChildItem -LiteralPath (Join-Path $root 'docs') -File -Recurse)) {
+    $files += $image.FullName.Substring($root.Length + 1)
+}
 foreach ($file in $files) { if (!(Test-Path -LiteralPath (Join-Path $root $file) -PathType Leaf)) { throw "Missing package file: $file" } }
 $stream = [IO.File]::Open($OutputPath, [IO.FileMode]::Create)
 $zip = New-Object IO.Compression.ZipArchive($stream, [IO.Compression.ZipArchiveMode]::Create, $false)
