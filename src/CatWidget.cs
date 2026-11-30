@@ -1683,6 +1683,9 @@ namespace BoneUp
             if (trSteps != null) return;
             string want = LOC[Scene];
             if (loc != want) { StartMove(loc, want); return; }
+            // Resting scenes always keep the cat on the visible stage, even after
+            // an interrupted animation left an old mode or camera offset behind.
+            if(want=="bed") {catMode="bed";camX=0;fx=27;return;}
             if (loc != "desk") return;
             if (Scene == "lunch" && propBowl != 1)
             {
@@ -1702,6 +1705,12 @@ namespace BoneUp
         {
             if (!LOC.ContainsKey(sc)) return;
             Scene = sc; sceneSince = Now();
+            if(LOC[sc]=="bed") {
+                trSteps=null;trEnd=null;seatOv=null;actName=null;catActionStart=0;
+                FinishUpStretch(Now());ReleaseHeldKeys();pendingKeys.Clear();FloatingKeys.Clear();
+                camX=0;fx=27;InputMouseAt=0;mouseReturnAt=0;wasUsingMouse=false;
+                if(animate && loc!="bed") {StartMove(loc,"bed");return;}
+            }
             if (!animate)
             {
                 trSteps = null; seatOv = null; loc = LOC[sc];
@@ -2026,6 +2035,7 @@ namespace BoneUp
         public void Recover()
         {
             trSteps = null; seatOv = null; Guests.Clear(); FxList.Clear(); actName = null;
+            if(LOC[Scene]=="bed"){loc="bed";camX=0;fx=27;}
             catMode = loc == "desk" ? "seat" : loc == "bed" ? "bed" : "none";
             if (Scene == "overtime") propPhone = 1; // otherwise Settle would restart the phone call (and its ring)
         }
