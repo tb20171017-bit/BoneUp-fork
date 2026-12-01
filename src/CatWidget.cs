@@ -331,6 +331,8 @@ namespace BoneUp
         }
         Point breakLeft,breakRight,returnLeft,returnRight;
         public double Stretch,RestEase,LastBreakMs,LastBreakEnded;
+        public double RefreshAt {get;private set;}
+        public double FreshLift;
         public int LifeHour=DateTime.Now.Hour;
         public double LifeCalm {get{return LifeHour>=18?.7:LifeHour>=13&&LifeHour<16?.5:0;}}
         public bool Resting {get{return breakStarted>0;}}
@@ -350,19 +352,23 @@ namespace BoneUp
         }
         static Point Mix(Point a,Point b,double t){return new Point(a.X+(b.X-a.X)*t,a.Y+(b.Y-a.Y)*t);}
         static double StretchAt(double t){return t<.5?0:t<1.6?Ease5((t-.5)/1.1):t<2.3?1:t<3.8?1-Ease5((t-2.3)/1.5):0;}
+        static double UpStretchAt(double t){return Ease5((t-.18)/.82)*(1-Ease5((t-1.35)/.85));}
         void RestMotion(double now,double dt) {
             if(upStretchStarted>0) {
                 double t=(now-upStretchStarted)/1000;
                 if(!CanAnimate || t>=3.9)FinishUpStretch(now);
                 else {
-                    Stretch=StretchAt(t);RestEase=0;
+                    Stretch=UpStretchAt(t);RestEase=0;
+                    FreshLift=Ease5((t-1.65)/.65)*(1-Ease5((t-2.8)/.9));
                     Point l=new Point(24,25.4),r=new Point(30,25.4);
-                    if(t<.5){SmoothLeft=Mix(upStretchLeft,l,Ease5(t/.5));SmoothRight=Mix(upStretchRight,r,Ease5(t/.5));}
-                    else {SmoothLeft=Mix(l,new Point(21.7,31.3),Stretch);SmoothRight=Mix(r,new Point(33,31.3),StretchAt(t-.08));}
+                    if(t<.18){SmoothLeft=Mix(upStretchLeft,l,Ease5(t/.18));SmoothRight=Mix(upStretchRight,r,Ease5(t/.18));}
+                    else {SmoothLeft=Mix(l,new Point(21.7,31.3),Stretch);SmoothRight=Mix(r,new Point(33,31.3),UpStretchAt(t-.07));}
+                    SmoothLeft+=new Vector(0,-FreshLift*.4);SmoothRight+=new Vector(0,-FreshLift*.4);
                     return;
                 }
             }
             if(Resting) {
+                FreshLift*=Math.Exp(-dt/.14);
                 double t=(now-breakStarted)/1000;
                 Stretch=StretchAt(t);
                 RestEase+=((t>=3.8?1:0)-RestEase)*(1-Math.Exp(-dt/.35));
@@ -371,7 +377,7 @@ namespace BoneUp
                 else {SmoothLeft=Mix(l,new Point(21.7,31.3),Stretch);SmoothRight=Mix(r,new Point(33,31.3),StretchAt(t-.08));}
                 SmoothLeft+=new Vector(-.3*RestEase,.25*RestEase);SmoothRight+=new Vector(.3*RestEase,.25*RestEase);
             } else {
-                Stretch*=Math.Exp(-dt/.14);RestEase*=Math.Exp(-dt/.18);
+                Stretch*=Math.Exp(-dt/.14);RestEase*=Math.Exp(-dt/.18);FreshLift*=Math.Exp(-dt/.14);
                 if(inputPose && now-breakReturnAt<240) {
                     double a=Ease5((now-breakReturnAt)/240);
                     if(InputLeftAt<breakReturnAt && !UsingMouse)SmoothLeft=Mix(returnLeft,SmoothLeft,a);
@@ -463,6 +469,8 @@ namespace BoneUp
             double now = Now();
             if (previewing) { EndPreview(); return; }
             if (!Active) return;
+            if(now-RefreshAt<600)return; // One reset per deliberate click, not a burst of double-clicks.
+            RefreshAt=now;
             if(Resting)EndBreak(false);
             ResetSit(now,true,"stand");Stood();
             Away=false;RestUntil=0;LastBreakEnded=0;Scarred=false;Tier=-1;
@@ -473,7 +481,9 @@ namespace BoneUp
                 ReleaseHeldKeys();pendingKeys.Clear();InputMouseAt=0;lastLeftReceived=now;
                 mouseReturnAt=0;wasUsingMouse=false;lastInputAt=now;
             }
-            SayIf("久坐计时已重置", "新一轮计时开始啦",1800);
+            FxList.RemoveAll(f=>f.type=="refresh");
+            AddFx("refresh",27.4,28,2400);
+            SayIf("舒展一下，重新出发", "久坐计时已归零",2200);
             Save();
         }
 
@@ -726,7 +736,7 @@ namespace BoneUp
         public double VisualX {get{return fx-camX;}}
         public int VisualBowl {get{return propBowl;}}
         public int VisualPhone {get{return propPhone;}}
-        public bool SmoothInput { get { return inputPose || Resting; } }
+        public bool SmoothInput { get { return inputPose || Resting || upStretchStarted>0 || FreshLift>.001 || Stretch>.001; } }
         public Point SmoothLeft = new Point(24,26), SmoothRight = new Point(30,26);
         Point leftStart = new Point(24,26), rightStart = new Point(30,26);
         public double SwayX, SwayY, NodX, NodY, ShoulderX, ShoulderY;
@@ -737,12 +747,12 @@ namespace BoneUp
             if(now>=nextEar){earStart=now;earDirection=look.X;nextEar=now+10000+LifeCalm*4000+rnd.NextDouble()*6000;}
             double earAge=(now-earStart)/2400;
             double earPulse=earAge>=0&&earAge<1?Math.Pow(Math.Sin(Math.PI*earAge),2):0;
-            LeftEar=(earDirection*3.2-1.2)*earPulse+EarTurn;
-            RightEar=(earDirection*3.2+.8)*earPulse-EarTurn*.35;
+            LeftEar=(earDirection*3.2-1.2)*earPulse+EarTurn-FreshLift*3;
+            RightEar=(earDirection*3.2+.8)*earPulse-EarTurn*.35+FreshLift*3;
             if(now>=nextTail){tailStart=now;tailTarget=look.X;nextTail=now+9000+LifeCalm*4000+rnd.NextDouble()*5000;}
             TailAim+=(tailTarget-TailAim)*(1-Math.Exp(-dt/1.1));
             double tailAge=(now-tailStart)/3600;
-            TailLift=(tailAge>=0&&tailAge<1?.65*Math.Pow(Math.Sin(Math.PI*tailAge),2):0)+Stretch*.8;
+            TailLift=(tailAge>=0&&tailAge<1?.65*Math.Pow(Math.Sin(Math.PI*tailAge),2):0)+Stretch*.8+FreshLift*1.8;
         }
 
         public Point BodyPoint(double x,double y) {
@@ -750,7 +760,7 @@ namespace BoneUp
             double u=Math.Max(0,Math.Min(1,(40-y)/17)),w=u*u*(3-2*u);
             double chest=Math.Sin(Math.PI*u);
             return new Point(x+(ShoulderX+BodyLean+SwayX*.45)*w+(x-27.4)*(Breath*.018*chest+Stretch*.025*w),
-                y+(ShoulderY+SwayY*.35)*w-Breath*.22*w+Stretch*(2.5*w-.65*chest)+RestEase*.45*w);
+                y+(ShoulderY+SwayY*.35)*w-Breath*.22*w+Stretch*(2.5*w-.65*chest)+RestEase*.45*w-FreshLift*1.4*w);
         }
         public Point ShoulderRoot(bool right) {return BodyPoint(right?32:22.7,28.5);}
         public double PointerAnchorX,PointerAnchorY,PointerSpanX=650,PointerSpanY=450;
@@ -759,7 +769,7 @@ namespace BoneUp
             pointer=new Point(Math.Max(-1,Math.Min(1,(x-PointerAnchorX)/PointerSpanX)),Math.Max(-1,Math.Min(1,(y-PointerAnchorY)/PointerSpanY)));
             pointerSet=true;
         }
-        public Point EyeTarget {get {return Resting?new Point(0,.12+Stretch*.3):InputSync && pointerSet ? pointer : new Point(0,.04);}}
+        public Point EyeTarget {get {Point look=Resting?new Point(0,.12+Stretch*.3):InputSync && pointerSet ? pointer : new Point(0,.04);return Mix(look,new Point(0,-.25),FreshLift*.65);}}
         public Point MousePosition {get{return new Point(8.6+InputMX*.65,35.5+InputMY);}}
         public bool UsingMouse {get{return InputSync && leftHeld==0 && InputMouseAt>=lastLeftReceived && Now()-InputMouseAt<8000;}}
 
@@ -2123,10 +2133,11 @@ namespace BoneUp
             brushes[css] = b; return b;
         }
         static Pen Pn(string css, double w) { Pen p = new Pen(B(css), w); p.Freeze(); return p; }
+        static readonly Pen refreshRing=Pn("#d97757",.28),refreshMint=Pn("#a5b797",.22),refreshStar=Pn("#e1b46e",.32);
         static void FillR(DrawingContext dc, double x, double y, double w, double h, string css) { if (w > 0 && h > 0) dc.DrawRectangle(B(css), null, new Rect(x, y, w, h)); }
         static double Ease(double k) { return k < .5 ? 2 * k * k : 1 - Math.Pow(-2 * k + 2, 2) / 2; }
 
-        public FxView() { IsHitTestVisible = false; RenderOptions.SetEdgeMode(this, EdgeMode.Aliased); }
+        public FxView() { IsHitTestVisible = false; }
 
         protected override void OnRender(DrawingContext dc)
         {
@@ -2142,6 +2153,29 @@ namespace BoneUp
                 double k = age / f.life;
                 switch (f.type)
                 {
+                    case "refresh":
+                        {
+                            // A small, bounded vector effect: no particle objects or full-window flash.
+                            double wave=Math.Min(1,age/1100),ease=1-Math.Pow(1-wave,3);
+                            dc.PushOpacity(.55*Math.Pow(1-wave,1.5));
+                            dc.DrawEllipse(null,refreshRing,new Point(ox+f.x,oy+35),5+19*ease,1.5+5*ease);
+                            dc.DrawEllipse(null,refreshMint,new Point(ox+f.x,oy+35),3+15*ease,1+4*ease);
+                            dc.Pop();
+                            for(int i=0;i<12;i++) {
+                                double p=(age-i%3*65)/1700;if(p<0 || p>1)continue;
+                                double a=i*Math.PI*2/12+.16,r=9+13*(1-Math.Pow(1-p,2));
+                                double x=ox+f.x+Math.Cos(a)*r,y=oy+f.y+Math.Sin(a)*r*.65-7*p;
+                                double alpha=Math.Min(1,p*9)*Math.Pow(1-p,1.4);
+                                dc.PushOpacity(alpha*.8);
+                                if(i%3==0) {
+                                    double size=.35+.65*Math.Sin(Math.PI*p);
+                                    dc.DrawLine(refreshStar,new Point(x-size,y),new Point(x+size,y));
+                                    dc.DrawLine(refreshStar,new Point(x,y-size*1.3),new Point(x,y+size*1.3));
+                                } else dc.DrawEllipse(B(i%2==0?"#d97757":"#a5b797"),null,new Point(x,y),.23+.14*(1-p),.23+.14*(1-p));
+                                dc.Pop();
+                            }
+                            break;
+                        }
                     case "crack":
                         {
                             double a = age < 4300 ? 1 : Math.Max(0, 1 - (age - 4300) / 1700), grow = Math.Min(1, age / 220);
@@ -2548,6 +2582,8 @@ namespace BoneUp
         readonly TextBlock timeText = new TextBlock(), clockText = new TextBlock();
         double lastStats = -1;
         readonly Button standBtn = new Button();
+        readonly ScaleTransform upButtonScale=new ScaleTransform(1,1),resetTimeScale=new ScaleTransform(1,1);
+        bool upFeedbackVisible;
         readonly Border bubble = new Border();
         readonly TextBlock bubbleTitle = new TextBlock(), bubbleSub = new TextBlock();
         readonly Button focusBtn = new Button(), statsBtn = new Button();
@@ -2572,8 +2608,19 @@ namespace BoneUp
         readonly DispatcherTimer panelTimer = new DispatcherTimer();
         bool syncing;
 
+        IntPtr petHandle;
+        uint petProcess;
+        double nextTopmostCheck;
+
         [DllImport("user32.dll")] static extern int GetWindowLong(IntPtr h, int i);
         [DllImport("user32.dll")] static extern int SetWindowLong(IntPtr h, int i, int v);
+        [DllImport("user32.dll")] static extern IntPtr GetWindow(IntPtr h, uint command);
+        [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
+        [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint process);
+        [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
+        [DllImport("user32.dll")] static extern bool IsIconic(IntPtr h);
+        [StructLayout(LayoutKind.Sequential)] struct WindowRect { public int Left, Top, Right, Bottom; }
+        [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr h, out WindowRect rect);
         [StructLayout(LayoutKind.Sequential)] struct CursorPt { public int X, Y; }
         [DllImport("user32.dll")] static extern bool GetCursorPos(out CursorPt p);
         static WriteableBitmap NewBmp() { return new WriteableBitmap(Layer.W, Layer.H, 96, 96, PixelFormats.Bgra32, null); }
@@ -2617,6 +2664,8 @@ namespace BoneUp
             hud.Children.Add(focusBtn);
             ArcBtnInit(standBtn, 12); standBtn.FontFamily = new FontFamily("Consolas, Microsoft YaHei UI"); standBtn.FontWeight = FontWeights.Bold;
             standBtn.Content = "UP"; standBtn.ToolTip = "STAND UP";
+            standBtn.RenderTransformOrigin=new Point(.5,.5);standBtn.RenderTransform=upButtonScale;
+            timeChip.RenderTransformOrigin=new Point(.5,.5);timeChip.RenderTransform=resetTimeScale;
             standBtn.Click += delegate {Sim.StandUp();lastHud=0;};
             hud.Children.Add(standBtn);
             // chart: the day / week / month summary, no tray menu needed
@@ -2663,9 +2712,36 @@ namespace BoneUp
                 IntPtr h = new WindowInteropHelper(this).Handle;
                 // tool window (no Alt-Tab) + never steal focus from the app you're typing in
                 SetWindowLong(h, -20, GetWindowLong(h, -20) | 0x80 | 0x08000000);
+                petHandle=h;GetWindowThreadProcessId(h,out petProcess);
             };
 
-            Closed += delegate {input.Dispose();frameTimer.Stop();};
+            IsVisibleChanged += delegate {nextTopmostCheck=0;};
+            Closed += delegate {petHandle=IntPtr.Zero;input.Dispose();frameTimer.Stop();};
+        }
+
+        void MaintainTopmost(double now)
+        {
+            // Reuse the animation clock, but inspect stacking at most once per 750 ms.
+            if(now<nextTopmostCheck)return;
+            nextTopmostCheck=now+750;
+            if(petHandle==IntPtr.Zero || !IsVisible || IsIconic(petHandle) || app.PetMenuOpen)return;
+            uint foregroundProcess;
+            GetWindowThreadProcessId(GetForegroundWindow(),out foregroundProcess);
+            if(foregroundProcess==petProcess)return; // Keep our settings and reminders usable.
+            WindowRect bounds;
+            if(!GetWindowRect(petHandle,out bounds))return;
+            bool covered=(GetWindowLong(petHandle,-20)&0x8)==0; // Native WS_EX_TOPMOST may have been cleared.
+            IntPtr above=GetWindow(petHandle,3); // GW_HWNDPREV: only inspect windows above the pet.
+            for(int i=0;above!=IntPtr.Zero && i<64;i++,above=GetWindow(above,3)) {
+                WindowRect other;
+                if(!IsWindowVisible(above) || IsIconic(above) || !GetWindowRect(above,out other))continue;
+                if(other.Right<=bounds.Left || other.Left>=bounds.Right || other.Bottom<=bounds.Top || other.Top>=bounds.Bottom)continue;
+                uint process;GetWindowThreadProcessId(above,out process);
+                if(process==petProcess)return; // Do not cover owned popups or full-screen reminders.
+                covered=true;
+            }
+            if(covered)Native.SetWindowPos(petHandle,Native.HWND_TOPMOST,0,0,0,0,
+                0x0001|0x0002|Native.SWP_NOACTIVATE|0x0200); // No resize, move, focus or owner-order change.
         }
 
         public void Start(int newScale)
@@ -2943,6 +3019,18 @@ namespace BoneUp
             if (enabled && !inputStarted) ShowBubble("键鼠同步暂未启动", "可右键猫咪，在设置中关闭后重试", 4000);
         }
         double lastHud;
+        void RenderUpFeedback(double now)
+        {
+            double age=now-Sim.RefreshAt;
+            if(Sim.RefreshAt>0 && age>=0 && age<850) {
+                upFeedbackVisible=true;
+                double s=age<90?1-.09*Math.Sin(Math.PI*.5*age/90):age<270?.91+.15*Math.Sin(Math.PI*.5*(age-90)/180):1+.06*Math.Exp(-(age-270)/140)*Math.Cos((age-270)/95);
+                upButtonScale.ScaleX=upButtonScale.ScaleY=s;
+                double t=Math.Min(1,age/650);resetTimeScale.ScaleX=resetTimeScale.ScaleY=1+.13*Math.Sin(Math.PI*t)*(1-t);
+            } else if(upFeedbackVisible) {
+                upFeedbackVisible=false;upButtonScale.ScaleX=upButtonScale.ScaleY=1;resetTimeScale.ScaleX=resetTimeScale.ScaleY=1;
+            }
+        }
         void Render()
         {
             if (inputStarted) {
@@ -2954,6 +3042,8 @@ namespace BoneUp
             try { Sim.Frame(); } catch (Exception) { Sim.Recover(); }
             keyCaps.InvalidateVisual();
             double nowF = CatSim.Now();
+            RenderUpFeedback(nowF);
+            MaintainTopmost(nowF);
             if (nowF < Sim.FxShakeUntil) colPanel.RenderTransform = new TranslateTransform(Math.Round((rnd2.NextDouble() - .5) * 4 * Sim.FxShakeAmp), Math.Round((rnd2.NextDouble() - .5) * 4 * Sim.FxShakeAmp));
             else if (colPanel.RenderTransform != Transform.Identity) colPanel.RenderTransform = Transform.Identity;
             if (Sim.FxList.Count > 0 || fxDirty) { fxView.InvalidateVisual(); fxDirty = Sim.FxList.Count > 0; }
@@ -2996,9 +3086,10 @@ namespace BoneUp
             }
             else
             {
-                standBtn.Content = "UP";
+                standBtn.Content = now-Sim.RefreshAt<1100?"✓ UP":"UP";
                 standBtn.Background = new SolidColorBrush(Color.FromRgb(217, 119, 87)); standBtn.Foreground = Brushes.White;
             }
+            if(now-Sim.RefreshAt<1100)timeText.Foreground=new SolidColorBrush(Color.FromRgb(105,139,99));
         }
     }
 }
