@@ -6,7 +6,15 @@
 
 [直接下载 ZIP](https://github.com/tb20171017-bit/BoneUp-fork/releases/latest/download/BoneUp-fork-Windows.zip) · [版本说明与校验文件](https://github.com/tb20171017-bit/BoneUp-fork/releases/latest)
 
-## v1.2.3 · 更自然的猫咪换班
+## v1.2.4 · 上下班也有自然的四脚步态
+
+上班时猫咪从画面外走近键盘，停稳、转正并坐下；下班时先起身转向，再走到尾巴完全离开画面。上下班与换班共用四只脚交替迈步的动作，身体和尾巴自然跟随。
+
+<img src="docs/images/commute.gif" alt="v1.2.4 猫咪四脚交替走来上班、转正坐下，下班后自然走出画面" width="360">
+
+*使用本版实际绘制逻辑生成的 8 秒上下班演示；GIF 不含声音。加班返回也使用这套动作，坐下后恢复键鼠互动；走路不会额外重置统计，也不会进入休息模式。*
+
+## 猫咪换班
 
 在设置里选择毛色时立即预览，**保存新毛色后**，桌面上的猫咪才开始换班：新猫走近 → 两只猫弓背、猫叫拌嘴 → 老猫离开 → 新猫坐下接过键盘。
 
@@ -120,7 +128,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\src\pack.ps1
 
 兼容系统编译器的 C# 5 语法；没有 NuGet 依赖。贡献流程见 [CONTRIBUTING.md](CONTRIBUTING.md)。
 
-维护者生成预编译运行包：`powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\release.ps1 -Version 1.2.3`。输出 `dist/BoneUp-fork-Windows.zip` 和 `dist/SHA256SUMS.txt`，用于 GitHub Release。
+维护者生成预编译运行包：`powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\release.ps1 -Version 1.2.4`。输出 `dist/BoneUp-fork-Windows.zip` 和 `dist/SHA256SUMS.txt`，用于 GitHub Release。
 
 ## 致谢与许可
 

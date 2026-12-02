@@ -1588,6 +1588,12 @@ namespace BoneUp
         bool demoing;
         string loc = "desk", catMode = "seat";     // loc: desk | bed | out;  catMode: seat | stand | bed | none
         double camX, fx = 27, sceneSince = Now();
+        public bool Commuting {get;private set;}
+        public double CommuteSide {get;private set;}
+        public double CommutePhase {get;private set;}
+        public double CommuteWeight {get;private set;}
+        public double CommuteLean {get;private set;}
+        public bool CommuteFacingRight {get;private set;}
         StandOpts fo = new StandOpts();
         BedOpts bedO = new BedOpts();
         Action<Pose, double> seatOv;
@@ -1625,7 +1631,17 @@ namespace BoneUp
                 if (k > .5 && trFlags.Add("click")) { lampOn = on; Snd("lamp_click"); }
             });
         }
-        Step SitStep() { return new Step(400, (k, n) => { catMode = k < .5 ? "stand" : "seat"; fo = new StandOpts(); }); }
+        Step StandForWalk() {
+            Point left=SmoothLeft,right=SmoothRight;
+            return new Step(500,(k,n)=>{
+                catMode="stand";fx=27;CommuteSide=Ease5(k);CommuteWeight=0;
+                SmoothLeft=Mix(left,new Point(24,26),Ease5(k));SmoothRight=Mix(right,new Point(30,26),Ease5(k));
+            });
+        }
+        Step SitStep() { return new Step(650, (k, n) => {
+            catMode="stand";CommuteSide=1-Ease5(k);CommuteWeight=0;
+            SmoothLeft=new Point(24,26);SmoothRight=new Point(30,26);
+        }); }
         Step StretchSeat(double d)
         {
             return new Step(d, (k, n) =>
@@ -1638,7 +1654,10 @@ namespace BoneUp
         {
             return new Step(d, (k, n) =>
             {
-                catMode = "stand"; fx = x0 + (x1 - x0) * k;
+                catMode = "stand"; fx = x0 + (x1 - x0) * Ease5(k);
+                CommuteSide=1;CommuteFacingRight=x1>=x0;
+                CommutePhase=Math.Abs(fx-x0)*Math.PI*2/16;
+                CommuteWeight=Ease5(k/.12)*(1-Ease5((k-.82)/.18));
                 StandOpts w = o != null ? o.Clone() : new StandOpts();
                 w.step = StepOf(fx); w.look = Math.Sign(x1 - x0); fo = w;
                 if (cam != null) camX = cam(k);
@@ -1682,10 +1701,14 @@ namespace BoneUp
 
         void StartMove(string from, string to)
         {
-            propPhone=0;camX=0;
+            CommuteLean=to=="out"?MouseLeanAngle:0;
+            propPhone=0;camX=0;Commuting=to!="bed";CommutePhase=CommuteWeight=0;CommuteFacingRight=true;
+            CommuteSide=to=="out"?0:1;
             if(to=="bed") {Play(new List<Step>{new Step(1000,(k,n)=>{catMode="seat";seatOv=(q,nn)=>{q.blink=true;q.headBob=Rnd(k*2);};})},()=>{loc="bed";catMode="bed";});}
-            else if(to=="out") {Play(new List<Step>{Walk(1800,27,70,null,null)},()=>{loc="out";catMode="none";});}
-            else {Play(new List<Step>{Walk(1600,from=="bed"?10:-12,27,null,null),SitStep()},()=>{loc="desk";catMode="seat";ArriveDesk();StartAction("stretch");});}
+            else if(to=="out") {Play(new List<Step>{StandForWalk(),Walk(2100,27,84,null,null)},()=>{Commuting=false;loc="out";catMode="none";});}
+            else {Play(new List<Step>{Walk(from=="bed"?1100:2200,from=="bed"?10:-30,27,null,null),SitStep()},()=>{Commuting=false;loc="desk";catMode="seat";ArriveDesk();StartAction("stretch");});}
+            // Establish the first pose immediately, so an arriving cat cannot flash at its old position.
+            RunTr(Now());
         }
 
         void Settle()
@@ -1695,8 +1718,8 @@ namespace BoneUp
             if (loc != want) { StartMove(loc, want); return; }
             // Resting scenes always keep the cat on the visible stage, even after
             // an interrupted animation left an old mode or camera offset behind.
-            if(want=="bed") {catMode="bed";camX=0;fx=27;return;}
-            if(want=="out") {catMode="none";camX=0;return;}
+            if(want=="bed") {Commuting=false;catMode="bed";camX=0;fx=27;return;}
+            if(want=="out") {Commuting=false;catMode="none";camX=0;return;}
             if (loc != "desk") return;
             if (Scene == "lunch" && propBowl != 1)
             {
@@ -1716,16 +1739,16 @@ namespace BoneUp
         {
             if (!LOC.ContainsKey(sc)) return;
             Scene = sc; sceneSince = Now();
-            if(sc=="gone") {trSteps=null;trEnd=null;seatOv=null;actName=null;FinishUpStretch(Now());ReleaseHeldKeys();pendingKeys.Clear();FloatingKeys.Clear();camX=0;fx=27;}
+            if(sc=="gone") {Commuting=false;trSteps=null;trEnd=null;seatOv=null;actName=null;FinishUpStretch(Now());ReleaseHeldKeys();pendingKeys.Clear();FloatingKeys.Clear();camX=0;fx=27;}
             if(LOC[sc]=="bed") {
-                trSteps=null;trEnd=null;seatOv=null;actName=null;catActionStart=0;
+                Commuting=false;trSteps=null;trEnd=null;seatOv=null;actName=null;catActionStart=0;
                 FinishUpStretch(Now());ReleaseHeldKeys();pendingKeys.Clear();FloatingKeys.Clear();
                 camX=0;fx=27;InputMouseAt=0;mouseReturnAt=0;wasUsingMouse=false;
                 if(animate && loc!="bed") {StartMove(loc,"bed");return;}
             }
             if (!animate)
             {
-                trSteps = null; seatOv = null; loc = LOC[sc];
+                Commuting=false;trSteps = null; seatOv = null; loc = LOC[sc];
                 catMode = loc == "desk" ? "seat" : loc == "bed" ? "bed" : "none";
                 camX = 0; bedO = new BedOpts();
                 propBowl = sc == "lunch" ? 1 : 0; propPhone = 0;
@@ -2046,7 +2069,7 @@ namespace BoneUp
         /// Something inside a frame went wrong: drop whatever scripted bit was running so the cat never freezes.
         public void Recover()
         {
-            trSteps = null; seatOv = null; Guests.Clear(); FxList.Clear(); actName = null;
+            Commuting=false;trSteps = null; seatOv = null; Guests.Clear(); FxList.Clear(); actName = null;
             if(LOC[Scene]=="bed"){loc="bed";camX=0;fx=27;}
             catMode = loc == "desk" ? "seat" : loc == "bed" ? "bed" : "none";
             if (Scene == "overtime") propPhone = 1; // otherwise Settle would restart the phone call (and its ring)
@@ -2388,6 +2411,17 @@ namespace BoneUp
         protected override void OnRender(DrawingContext dc) {
             if(Sim==null)return;Palette();dc.PushTransform(new ScaleTransform(Unit,Unit));
             if(HandoverActor){DrawHandover(dc,CatSim.Now());dc.Pop();return;}
+            if(!Arms && Sim.Commuting) {
+                // The schedule uses the same four-paw rig as coat handovers, without extra actors or timers.
+                SidePose=Sim.CommuteSide;WalkPhase=Sim.CommutePhase;WalkWeight=Sim.CommuteWeight;
+                FacingRight=Sim.CommuteFacingRight;ArchPose=ArchGather=TailArch=TalkPose=0;
+                Point gaze=Sim.EyeTarget;
+                LookOverride=new Point((FacingRight?1:-1)*SidePose*.85+gaze.X*(1-SidePose),gaze.Y*(1-SidePose));
+                dc.PushTransform(new TranslateTransform(Sim.VisualX-27,0));
+                dc.PushTransform(new RotateTransform(Sim.CommuteLean*(1-SidePose),27.4,40));
+                DrawHandover(dc,CatSim.Now());dc.Pop();dc.Pop();dc.Pop();return;
+            }
+            LookOverride=null;
             if(Arms) {
                 dc.PushTransform(new TranslateTransform(-Sim.VisualCamera,0));
                 if(!HideDesk && Sim.VisualCamera<56)Desk(dc);
