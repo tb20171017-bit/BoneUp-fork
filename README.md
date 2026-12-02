@@ -6,6 +6,14 @@
 
 [直接下载 ZIP](https://github.com/tb20171017-bit/BoneUp-fork/releases/latest/download/BoneUp-fork-Windows.zip) · [版本说明与校验文件](https://github.com/tb20171017-bit/BoneUp-fork/releases/latest)
 
+## v1.2.7 · 漂浮按键缓存，清理旧像素绘制
+
+- **漂浮按键复用外观**：缓存文字、键框和底色，复用运动变换；保持原有出现位置、轨迹、旋转、淡出和长按只出现一次的规则。缓存有容量上限，空白按键层不再反复重绘。
+- **移除旧像素绘制负担**：清理不再显示的像素图层、位图上传、清屏和旧绘制代码；保留旧粒子的结束时间，避免改变动作收尾和下班离场后的低频刷新时机。
+- **动作节奏保持一致**：保留连续敲键、长按松开、鼠标跟随、四脚走路、换班和 UP 反馈的原有速度与衔接。
+
+优化前后共比较 39 张画面：15 款毛色和 8 个走路/弓背姿态逐像素一致，漂浮按键只在极少量边缘像素上存在轻微抗锯齿差异。单独测试 8/24 个漂浮键、各绘制 1000 次，临时内存分配减少约 88%；这个数字不代表整个软件的内存或 CPU 降幅，实际收益取决于使用状态。
+
 ## v1.2.6 · 进度条与按钮按需更新
 
 - **进度条只更新变化部分**：亮起格数或绿、黄、红档位变化时才更新，新增一格只改动对应格子。
@@ -144,7 +152,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\src\pack.ps1
 
 兼容系统编译器的 C# 5 语法；没有 NuGet 依赖。贡献流程见 [CONTRIBUTING.md](CONTRIBUTING.md)。
 
-维护者生成预编译运行包：`powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\release.ps1 -Version 1.2.6`。输出 `dist/BoneUp-fork-Windows.zip` 和 `dist/SHA256SUMS.txt`，用于 GitHub Release。
+维护者生成预编译运行包：`powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\release.ps1 -Version 1.2.7`。输出 `dist/BoneUp-fork-Windows.zip` 和 `dist/SHA256SUMS.txt`，用于 GitHub Release。
 
 ## 致谢与许可
 

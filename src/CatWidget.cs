@@ -1,4 +1,4 @@
-﻿// BoneUp for Windows — floating pixel office-cat widget (port of Resources/web/cat.html, C# 5).
+﻿// BoneUp for Windows — animated vector office cat (C# 5).
 
 using System;
 using System.Collections.Generic;
@@ -12,27 +12,21 @@ using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
-using System.Windows.Media.Imaging;
 using System.Windows.Shapes;
 using System.Windows.Threading;
 
 namespace BoneUp
 {
-    // ------------------------------------------------------------------ tiny RGBA layer with src-over blending
+    // ------------------------------------------------------------------ stage dimensions and effect colors
     public struct Col
     {
         public double R, G, B, A;
         public Col(double r, double g, double b, double a) { R = r; G = g; B = b; A = a; }
     }
 
-    public class Layer
+    public static class PetArt
     {
         public const int W = 56, H = 50;
-        public readonly double[] Px = new double[W * H * 4]; // r,g,b,a (0..255, a 0..1)
-        public double Alpha = 1;   // like canvas globalAlpha
-        public int OX, OY;         // like canvas translate
-        public bool Atop;          // like 'source-atop'
-
         static readonly Dictionary<string, Col> cache = new Dictionary<string, Col>();
 
         public static Col C(string s)
@@ -57,62 +51,6 @@ namespace BoneUp
             return c;
         }
 
-        public void Clear() { Array.Clear(Px, 0, Px.Length); }
-
-        public void Blend(int x, int y, Col c, double extraAlpha)
-        {
-            x += OX; y += OY;
-            if (x < 0 || y < 0 || x >= W || y >= H) return;
-            int i = (y * W + x) * 4;
-            double a = c.A * Alpha * extraAlpha;
-            if (a <= 0) return;
-            double da = Px[i + 3];
-            if (Atop) { if (da <= 0) return; Px[i] = Px[i] * (1 - a) + c.R * a; Px[i + 1] = Px[i + 1] * (1 - a) + c.G * a; Px[i + 2] = Px[i + 2] * (1 - a) + c.B * a; return; }
-            double oa = a + da * (1 - a);
-            if (oa <= 0) return;
-            Px[i] = (c.R * a + Px[i] * da * (1 - a)) / oa;
-            Px[i + 1] = (c.G * a + Px[i + 1] * da * (1 - a)) / oa;
-            Px[i + 2] = (c.B * a + Px[i + 2] * da * (1 - a)) / oa;
-            Px[i + 3] = oa;
-        }
-
-        public void R(double x, double y, double w, double h, string c)
-        {
-            Col col = C(c);
-            int x0 = (int)x, y0 = (int)y;
-            for (int yy = y0; yy < y0 + (int)h; yy++) for (int xx = x0; xx < x0 + (int)w; xx++) Blend(xx, yy, col, 1);
-        }
-
-        public void P(double x, double y, string c) { Blend((int)x, (int)y, C(c), 1); }
-
-        public void L(double fx0, double fy0, double fx1, double fy1, string c, int w)
-        {
-            int x0 = (int)Math.Round(fx0, MidpointRounding.AwayFromZero), y0 = (int)Math.Round(fy0, MidpointRounding.AwayFromZero);
-            int x1 = (int)Math.Round(fx1, MidpointRounding.AwayFromZero), y1 = (int)Math.Round(fy1, MidpointRounding.AwayFromZero);
-            Col col = C(c);
-            int dx = Math.Abs(x1 - x0), dy = -Math.Abs(y1 - y0), sx = x0 < x1 ? 1 : -1, sy = y0 < y1 ? 1 : -1, e = dx + dy;
-            for (int guard = 0; guard < 500; guard++)
-            {
-                for (int yy = 0; yy < w; yy++) for (int xx = 0; xx < w; xx++) Blend(x0 + xx, y0 + yy, col, 1);
-                if (x0 == x1 && y0 == y1) break;
-                int e2 = 2 * e;
-                if (e2 >= dy) { e += dy; x0 += sx; }
-                if (e2 <= dx) { e += dx; y0 += sy; }
-            }
-        }
-        public void L(double x0, double y0, double x1, double y1, string c) { L(x0, y0, x1, y1, c, 1); }
-
-        public void Draw(Layer src)
-        {
-            int ox = OX, oy = OY; OX = 0; OY = 0;
-            for (int i = 0; i < W * H; i++)
-            {
-                double a = src.Px[i * 4 + 3];
-                if (a <= 0) continue;
-                Blend(i % W + ox, i / W + oy, new Col(src.Px[i * 4], src.Px[i * 4 + 1], src.Px[i * 4 + 2], a), 1);
-            }
-            OX = ox; OY = oy;
-        }
     }
 
     // ------------------------------------------------------------------ cat definitions
@@ -290,15 +228,13 @@ namespace BoneUp
 
     public class CatSim
     {
-        const int W = Layer.W, H = Layer.H, FLOOR = 42, TOP = 2;
+        const int W = PetArt.W, H = PetArt.H, FLOOR = 42, TOP = 2;
         static readonly string[][] AGE = {
             new[] { "#fff8ea", "#e3d6bd", "#a99a80" }, new[] { "#f1e6c9", "#cdbb93", "#8f7c5c" },
             new[] { "#e9d9b0", "#c4ad80", "#857152" }, new[] { "#e2cf9f", "#bba273", "#7a6648" } };
         static readonly double[] TIER_GAIN = { 1, .75, .5, .25 };
         const double REST_FRACTION = 1.0 / 12;
 
-        readonly Layer fG = new Layer();
-        public readonly Layer Out = new Layer(), Body = new Layer(), Front = new Layer(); // the room / the cat, who can leave it / props and particles
         public bool Tumbling; // thrown around inside the glass ball
         readonly Random rnd = new Random();
 
@@ -387,7 +323,7 @@ namespace BoneUp
             }
         }
 
-        double lastT, nextAction, shakeUntil, codeScroll, lastSave;
+        double lastT, nextAction, shakeUntil, lastSave;
         int lastAgeIdx;
         string actName; double actStart, actDur; bool actFired;
         double healFrom, healTo, healStart; bool healing;
@@ -618,38 +554,16 @@ namespace BoneUp
                 if (kind == "dust") parts.Add(new Part { x = 22 + rnd.NextDouble() * 11, y = 5 + rnd.NextDouble() * 10, vy = 2, g = 22, c = "#cfc6b0", max = 1.6 });
             }
         }
-        void StepParts(Layer g, double dt)
+        // Legacy particles are no longer displayed. Keep their lifetime bookkeeping:
+        // offscreen parking and scripted action cleanup still wait for them to expire.
+        void StepParts(double dt)
         {
-            for (int i = parts.Count - 1; i >= 0; i--)
-            {
-                Part p = parts[i];
-                p.life += dt;
-                if (p.life > p.max) { parts.RemoveAt(i); continue; }
-                if (p.life < 0) continue;
-                p.vy += p.g * dt; p.x += p.vx * dt; p.y += p.vy * dt;
-                if (p.y > FLOOR - 1) { p.y = FLOOR - 1; p.vy = 0; p.vx = 0; }
-                g.Alpha = Math.Min(1, (1 - p.life / p.max) * 2);
-                int x = (int)Math.Round(p.x), y = (int)Math.Round(p.y);
-                if (p.note) { g.R(x, y, 2, 1, p.c); g.R(x + 1, y - 3, 1, 3, p.c); g.P(x + 2, y - 3, p.c); g.P(x + 3, y - 2, p.c); }
-                else if (p.heart) { g.P(x, y, p.c); g.P(x + 2, y, p.c); g.R(x, y + 1, 3, 1, p.c); g.P(x + 1, y + 2, p.c); }
-                else if (p.puff) { int r = p.life > .6 ? 1 : 0; g.R(x - r, y, 2 + 2 * r, 2, p.c); g.P(x, y - 1, p.c); }
-                else if (p.z) { g.P(x, y, p.c); g.P(x + 1, y, p.c); g.P(x + 2, y, p.c); g.P(x + 1, y + 1, p.c); g.P(x, y + 2, p.c); g.P(x + 1, y + 2, p.c); g.P(x + 2, y + 2, p.c); }
-                else g.P(x, y, p.c);
-                g.Alpha = 1;
+            for (int i = parts.Count - 1; i >= 0; i--) {
+                Part p = parts[i]; p.life += dt;
+                if (p.life > p.max) parts.RemoveAt(i);
             }
         }
 
-        // ---------- art ----------
-        static void HeadShape(Layer g, int oy, string c, string breed)
-        {
-            if (breed == "golden") { g.R(23, 6 + oy, 9, 1, c); g.R(22, 7 + oy, 11, 2, c); g.R(21, 9 + oy, 13, 4, c); g.R(22, 13 + oy, 11, 1, c); g.R(24, 14 + oy, 7, 1, c); }
-            else { g.R(23, 6 + oy, 9, 1, c); g.R(22, 7 + oy, 11, 7, c); g.R(23, 14 + oy, 9, 1, c); }
-        }
-        static double[][] TailPts(double t, bool alive)
-        {
-            double s = alive ? Math.Sin(t * 2.2) : 0;
-            return new[] { new double[] { 33, 34 }, new double[] { 36, 35 }, new double[] { 38, 33 }, new[] { 38 + s * .6, 31 }, new[] { 37 + s, 30 } };
-        }
         public class FloatingKey { public string Text; public double At, X, Y; public int Side; }
         public readonly List<FloatingKey> FloatingKeys = new List<FloatingKey>(24);
         public bool ShowKeyNames = true;
@@ -962,630 +876,11 @@ namespace BoneUp
             CatIdle(p,n);
             return p;
         }
-        void DrawInputDesk(Layer g)
-        {
-            double n = Now();
-            int mx = 12 + (inputPose ? Rnd(InputMX) : 0), my = 24 + (inputPose ? Rnd(InputMY) : 0);
-            g.R(10, 25, 5, 2, "#514957");
-            g.R(mx, my, 3, 2, "#eee9dd"); g.P(mx+1, my-1, "#eee9dd");
-            g.P(mx+1, my, inputPose && n-InputClickAt < 130 ? "#ff4900" : "#77717b");
-        }
-
-        static void DrawTypingPaw(Layer g,int x,int y,string paw,string sleeve)
-        {
-            // Short forearm and outlined round paw stay above the keyboard layer.
-            g.L(x,y-5,x,y-2,sleeve,2);
-            g.R(x-1,y-2,4,2,"#493b34");g.R(x,y-3,2,4,"#493b34");
-            g.R(x,y-2,2,3,paw);g.R(x-1,y-1,4,1,paw);
-            g.P(x,y-2,"#fff3df");
-        }
-        void DrawInputKeys(Layer g)
-        {
-            double n=Now(); g.R(13,27,30,10,"#302d36");g.R(14,27,28,9,"#706b71");
-            if(inputPose)return; // Continuous key travel is painted with the smooth paws.
-            for(int slot=0;slot<33;slot++) {
-                Point p=KeyPosition(slot); double age=slot==leftSlot?n-InputLeftAt:slot==rightSlot?n-InputRightAt:10000;
-                int d=inputPose?PressY(age):0;int x=Rnd(p.X),y=Rnd(p.Y);
-                g.R(x,y+1,2,2,"#49434c");
-                g.R(x,y+d,2,2,d>0?"#ff4900":"#f5ede1");
-                if(d==0)g.P(x,y,"#ffffff");
-            }
-        }
-
-        void DrawScene(Layer g, double t, bool mugOnDesk, bool dead, bool monOff)
-        {
-            for (int x = 19; x < 40; x++) g.P(x, 42, "rgba(65,45,30,.18)");
-            g.OY = 10; DrawInputDesk(g); g.OY = 0;
-        }
-
-        void DrawFlesh(Layer g, Pose p, CatDef k, double t)
-        {
-            g.Clear(); g.OY = -6;
-            int by = p.bob;
-            double[][] tp = TailPts(t, true);
-            if (k.tail == "puff") { g.R(33, 32, 3, 3, k.tailC); g.P(34, 31, k.tailC); g.P(36, 33, k.tailC); }
-            else if (k.tail == "fin")
-            {
-                int w = (int)Math.Round(Math.Sin(t * 3), MidpointRounding.AwayFromZero);
-                g.L(33, 34, 37, 33, k.fur, 2); g.R(38, 30 + w, 1, 3, k.fur); g.R(38, 33, 1, 3 - w, k.fur); g.P(39, 29 + w, k.fur); g.P(39, 35, k.fur); g.P(37, 34, k.furS);
-            }
-            else
-            {
-                for (int i = 1; i < tp.Length; i++) g.L(tp[i - 1][0], tp[i - 1][1], tp[i][0], tp[i][1], k.fur, k.tailW);
-                if (k.stripe != null) { g.P(35, 35, k.stripe); g.P(38, 33, k.stripe); g.P(Math.Round(tp[3][0], MidpointRounding.AwayFromZero), 31, k.stripe); }
-                if (k.tail == "croc") { g.P(34, 33, k.scale); g.P(36, 34, k.scale); g.P(38, 32, k.scale); g.P(38, 30, k.scale); }
-                if (k.tip != null) { g.P(Math.Round(tp[4][0], MidpointRounding.AwayFromZero), 30, k.tip); if (k.tailW >= 3) g.P(Math.Round(tp[4][0], MidpointRounding.AwayFromZero) + 1, 30, k.tip); }
-            }
-            g.OY = 0;
-            g.R(19, 23, 17, 7, k.suit); g.R(18, 25, 19, 4, k.suit);
-            g.R(20, 27, 2, 3, k.suitS); g.R(33, 27, 2, 3, k.suitS);
-            g.R(21, 30, 5, 2, k.paw); g.R(29, 30, 5, 2, k.paw);
-            g.R(23, 31, 9, 1, k.suitS);
-            for (int row = 0; row < 15; row++)
-            {
-                int half = row < 2 ? 7 : row < 4 ? 9 : row < 6 ? 11 : row < 12 ? 12 : row < 14 ? 11 : 9;
-                g.R(27 - half, 15 + row + by, half * 2 + 1, 1, k.suit);
-                g.P(27 - half, 15 + row + by, k.suitS);
-                g.P(27 + half, 15 + row + by, k.suitS);
-            }
-            if (k.outfit == "suit") { g.R(26, 15 + by, 3, 4, k.shirt); g.R(27, 16 + by, 1, 1, k.tie); g.R(27, 17 + by, 1, 5, k.tie); g.P(25, 16 + by, k.suitS); g.P(29, 16 + by, k.suitS); }
-            else { g.R(25, 15 + by, 5, 1, k.shirt); g.P(26, 16 + by, k.shirt); g.P(28, 16 + by, k.shirt); if (k.bow != null) { g.P(26, 16 + by, k.bow); g.P(28, 16 + by, k.bow); g.P(27, 16 + by, "#c43600"); } }
-            if (k.outfit == "fur")
-            {
-                DrawFurBody(g, k, by);
-                g.R(16, 24, 23, 5, k.fur);
-                g.R(20, 22, 15, 6, k.belly); g.R(22, 28, 11, 2, k.belly);
-                g.R(16, 25, 2, 3, k.furS); g.R(37, 25, 2, 3, k.furS);
-                g.R(21, 30, 5, 2, k.paw); g.R(29, 30, 5, 2, k.paw);
-            }
-            if (!inputPose) {
-            g.L(22, 17 + by, p.plx, p.ply - 1, k.suit, 2); g.L(32, 17 + by, p.prx + 1, p.pry - 1, k.suit, 2);
-            g.R(p.plx, p.ply, 2, 1, k.paw); g.R(p.prx, p.pry, 2, 1, k.paw);
-            }
-            if (p.mug) { g.R(p.plx - 1, p.ply - 3, 3, 3, "#ff4900"); g.P(p.plx - 2, p.ply - 2, "#c43600"); }
-            if (p.neck > 0) // giraffe: the neck grows up and out of the frame
-            {
-                int n = Rnd(p.neck);
-                g.R(25, 12 + by - n, 5, n + 4, k.fur); g.R(29, 12 + by - n, 1, n + 3, k.furS); g.R(24, 12 + by - n, 1, n + 3, k.furS);
-                int j = 0;
-                for (int y = 13 + by - n; y < 15 + by; y += 3, j++)
-                {
-                    int x = 25 + (j % 2 == 1 ? 2 : 0);
-                    g.R(x, y, 2, 2, k.spot ?? k.furS);
-                    if (j % 3 == 1) g.P(x + (j % 2 == 1 ? -1 : 2), y + 1, k.spot ?? k.furS);
-                }
-                for (int y = 12 + by - n; y < 15 + by; y += 2) g.P(30, y, k.mane ?? k.spot ?? k.furS);
-                Pose hp = p.Clone(); hp.bob = by - n;
-                DrawCatHead(g, hp, k);
-            }
-            else DrawCatHead(g, p, k);
-            DrawHeld(g, p, k);
-        }
-
-        // chopsticks (+ noodles) or a phone at the ear, held in the right paw
-        static void DrawHeld(Layer g, Pose p, CatDef k)
-        {
-            int x = p.prx, y = p.pry;
-            if (p.chop)
-            {
-                g.L(x, y, x - 3, y - 3, "#8a5f3c"); g.L(x + 1, y, x - 2, y - 4, "#a7764d");
-                if (p.noodle) { g.P(x - 3, y - 2, "#f2c84b"); g.P(x - 3, y - 1, "#f2c84b"); g.P(x - 2, y - 1, "#ffe08a"); g.P(x - 3, y, "#f2c84b"); }
-            }
-            if (p.phone) { g.R(x, y - 3, 2, 4, "#1b1a22"); g.P(x, y - 2, "#3b4a6b"); g.R(x, y + 1, 2, 1, k.paw); }
-            if (p.claw) { g.R(x - 1, y - 1, 4, 3, k.paw); g.P(x - 1, y - 2, "#ffffff"); g.P(x + 1, y - 3, "#ffffff"); g.P(x + 3, y - 2, "#ffffff"); }
-            if (p.bamboo > 0)
-            {
-                int n = BambooLen(p.bamboo);
-                for (int i = 0; i <= n; i++) { int bx = Rnd(27 + i * .5), byy = 12 + i; g.P(bx, byy, "#7fbf4a"); g.P(bx + 1, byy, i % 4 == 3 ? "#4f8f30" : "#a8dc6c"); }
-                int ex = Rnd(27 + n * .5), ey = 12 + n;
-                g.P(ex - 1, ey + 1, "#59a343"); g.P(ex - 2, ey + 2, "#3d7a2e"); g.P(ex + 2, ey, "#59a343"); g.P(ex + 3, ey - 1, "#3d7a2e"); g.P(ex + 2, ey + 2, "#59a343"); g.P(ex + 3, ey + 3, "#3d7a2e");
-                foreach (int[] bp in BambooPaws(p.bamboo)) g.R(bp[0] - 1, bp[1], 2, 2, k.paw);
-            }
-            if (p.flowersOn) DrawBouquet(g, p.flx, p.fly);
-        }
         static int BambooLen(double b) { return Rnd(5 + b * 11); }
         static int[][] BambooPaws(double b)
         {
             int n = BambooLen(b);
             return new[] { new[] { Rnd(27 + n * .35 * .5), 12 + Rnd(n * .35) }, new[] { Rnd(27 + n * .75 * .5) + 1, 12 + Rnd(n * .75) } };
-        }
-        static void DrawBouquet(Layer g, int x, int y)
-        {
-            g.L(x, y + 4, x - 2, y, "#3d7a2e"); g.L(x, y + 4, x, y - 1, "#59a343"); g.L(x, y + 4, x + 2, y, "#3d7a2e");
-            g.R(x - 2, y - 1, 2, 2, "#ff4f7b"); g.R(x, y - 2, 2, 2, "#ffd23f"); g.R(x + 2, y - 1, 2, 2, "#ff8fb3"); g.R(x - 1, y + 1, 2, 2, "#ff4f7b"); g.R(x + 1, y, 2, 2, "#fff4c2");
-            g.R(x - 1, y + 4, 3, 2, "#f4f1ea");
-        }
-
-        // heads for the other skins (same 11x9 head box as the cats, so eyes / blink / poses all line up)
-        static void DrawAnimalFace(Layer g, CatDef k, int oy, int el, bool trunkUp)
-        {
-            string E = k.earC ?? k.fur, I = k.earIn ?? k.furS;
-            if (k.mane != null)
-                for (int y = 3; y < 17; y++) { int w = y < 5 || y > 14 ? 11 : y < 7 || y > 12 ? 15 : 17; g.R(Math.Floor(27.5 - w / 2.0), y + oy, w, 1, y % 3 == 0 ? k.maneL : k.mane); }
-            if (k.ears == "big")
-            {
-                g.R(15, 6 + oy + el, 7, 9, E); g.R(16, 7 + oy + el, 5, 7, I); g.R(15, 14 + oy, 2, 2, E);
-                g.R(33, 6 + oy, 7, 9, E); g.R(34, 7 + oy, 5, 7, I); g.R(38, 14 + oy, 2, 2, E);
-            }
-            if (k.ears == "pointy")
-            {
-                g.R(22, 5 + oy + el, 4, 2, E); g.R(23, 3 + oy + el, 2, 2, E); g.P(23, 2 + oy + el, k.earTip ?? E); g.P(23, 4 + oy + el, I); g.R(23, 5 + oy + el, 2, 1, I);
-                g.R(29, 5 + oy, 4, 2, E); g.R(30, 3 + oy, 2, 2, E); g.P(31, 2 + oy, k.earTip ?? E); g.P(31, 4 + oy, I); g.R(30, 5 + oy, 2, 1, I);
-            }
-            else if (k.ears == "round")
-            {
-                g.R(22, 3 + oy + el, 2, 1, E); g.R(21, 4 + oy + el, 4, 3, E); g.R(22, 5 + oy + el, 2, 1, I);
-                g.R(31, 3 + oy, 2, 1, E); g.R(30, 4 + oy, 4, 3, E); g.R(31, 5 + oy, 2, 1, I);
-            }
-            else if (k.ears == "long") { g.R(22, 0 + oy + el, 3, 7, E); g.R(23, 1 + oy + el, 1, 5, I); g.R(30, 0 + oy, 3, 7, E); g.R(31, 1 + oy, 1, 5, I); }
-            else if (k.ears == "bumps") { g.R(22, 6 + oy, 4, 2, E); g.R(23, 5 + oy, 2, 1, E); g.R(29, 6 + oy, 4, 2, E); g.R(30, 5 + oy, 2, 1, E); }
-            else if (k.ears == "fin") { g.P(27, 1 + oy, E); g.R(26, 2 + oy, 2, 1, E); g.R(26, 3 + oy, 3, 1, E); g.R(25, 4 + oy, 4, 1, E); g.R(25, 5 + oy, 5, 1, E); g.P(25, 4 + oy, k.furS); g.P(25, 5 + oy, k.furS); }
-            else if (k.ears == "ossicones")
-            {
-                g.R(24, 2 + oy + el, 1, 4, k.oss); g.R(23, 1 + oy + el, 2, 2, k.ossTip); g.R(30, 2 + oy, 1, 4, k.oss); g.R(30, 1 + oy, 2, 2, k.ossTip);
-                g.R(19, 7 + oy + el, 3, 2, E); g.P(20, 7 + oy + el, I); g.R(33, 7 + oy, 3, 2, E); g.P(34, 7 + oy, I);
-            }
-            HeadShape(g, oy, k.fur, k.shape == "maine" ? "maine" : "golden");
-            switch (k.breed)
-            {
-                case "curl":
-                    g.R(20, 9 + oy, 1, 4, k.fur); g.R(34, 9 + oy, 1, 4, k.fur); g.P(19, 11 + oy, k.fur); g.P(35, 11 + oy, k.fur); // round, fluffy cheeks
-                    g.P(21, 13 + oy, k.furS); g.P(33, 13 + oy, k.furS); g.P(22, 6 + oy, k.fur); g.P(32, 6 + oy, k.fur);
-                    g.R(25, 11 + oy, 5, 3, k.muzzle); g.R(24, 12 + oy, 7, 2, k.muzzle); g.R(26, 14 + oy, 3, 1, k.muzzle);
-                    { // the orange forelock, curling over to one side
-                        string o1 = k.pattern=="curl"?"#f2691e":k.fur, o2 = k.pattern=="curl"?"#ff9a3c":k.fur;
-                        g.P(26, 4 + oy, o2); g.R(26, 5 + oy, 3, 1, o1); g.R(27, 6 + oy, 3, 1, o1); g.P(29, 7 + oy, o1); g.P(27, 5 + oy, o2);
-                    }
-                    if(k.pattern=="tabby") { g.R(26,6+oy,1,2,k.furS);g.R(29,6+oy,1,2,k.furS);g.R(21,10+oy,2,1,k.furS);g.R(32,10+oy,2,1,k.furS); }
-                    if(k.pattern=="point") { g.R(23,7+oy,9,4,k.furS);g.R(25,11+oy,5,2,k.furS); }
-                    if(k.pattern=="cow" || k.pattern=="calico") { string patch=k.pattern=="cow"?"#45434a":k.furS;g.R(22,6+oy,4,4,patch);g.R(30,6+oy,3,3,k.pattern=="cow"?patch:"#d9914d"); }
-                    if(k.pattern=="tux") {g.R(27,7+oy,1,4,k.muzzle);g.R(26,9+oy,3,3,k.muzzle);}
-                    break;
-                case "panda": g.R(23, 8 + oy, 3, 3, k.patch); g.R(29, 8 + oy, 3, 3, k.patch); g.P(22, 9 + oy, k.patch); g.P(32, 9 + oy, k.patch); g.R(25, 11 + oy, 5, 3, k.muzzle); g.R(22, 13 + oy, 11, 1, k.furS); break;
-                case "giraffe":
-                    foreach (int[] q in new[] { new[] { 23, 7 }, new[] { 31, 8 }, new[] { 22, 11 }, new[] { 32, 12 }, new[] { 29, 6 } }) { g.R(q[0], q[1] + oy, 2, 1, k.spot); g.P(q[0], q[1] + 1 + oy, k.spot); }
-                    g.R(24, 11 + oy, 7, 3, k.muzzle); g.P(26, 12 + oy, k.nose); g.P(28, 12 + oy, k.nose); break;
-                case "croc":
-                    g.R(22, 7 + oy, 11, 1, k.furS); g.P(24, 8 + oy, k.scale); g.P(30, 8 + oy, k.scale); g.P(27, 7 + oy, k.scale);
-                    g.R(22, 11 + oy, 11, 3, k.muzzle); g.R(22, 11 + oy, 11, 1, k.fur); g.P(25, 11 + oy, k.nose); g.P(29, 11 + oy, k.nose);
-                    g.P(23, 12 + oy, k.teeth); g.P(31, 12 + oy, k.teeth); g.R(23, 13 + oy, 9, 1, "#2f5525"); g.P(25, 13 + oy, k.teeth); g.P(29, 13 + oy, k.teeth); break;
-                case "husky": g.R(22, 6 + oy, 11, 3, k.dark); g.R(23, 9 + oy, 9, 5, k.mask); g.P(24, 7 + oy, k.mask); g.P(30, 7 + oy, k.mask); g.R(27, 8 + oy, 1, 2, k.dark); g.P(22, 9 + oy, k.dark); g.P(32, 9 + oy, k.dark); break;
-                case "retriever":
-                    g.R(25, 11 + oy, 5, 3, k.muzzle);
-                    g.R(20, 6 + oy, 3, 9, E); g.R(19, 8 + oy, 1, 6, E); g.P(21, 15 + oy, E); g.P(21, 6 + oy, k.fur);
-                    g.R(32, 6 + oy, 3, 9, E); g.R(35, 8 + oy, 1, 6, E); g.P(33, 15 + oy, E); g.P(33, 6 + oy, k.fur); g.R(26, 11 + oy, 3, 1, k.nose); break;
-                case "wolf": g.R(22, 7 + oy, 11, 1, k.furS); g.R(24, 11 + oy, 7, 3, k.muzzle); g.P(22, 12 + oy, k.muzzle); g.P(32, 12 + oy, k.muzzle); g.P(23, 8 + oy, k.dark); g.P(31, 8 + oy, k.dark); break;
-                case "lion": g.R(25, 11 + oy, 5, 3, k.muzzle); g.R(23, 7 + oy, 9, 1, k.furS); break;
-                case "tiger":
-                    g.P(25, 6 + oy, k.stripe); g.P(27, 6 + oy, k.stripe); g.P(29, 6 + oy, k.stripe); g.P(27, 7 + oy, k.stripe);
-                    g.R(21, 10 + oy, 2, 1, k.stripe); g.R(32, 10 + oy, 2, 1, k.stripe); g.R(22, 12 + oy, 2, 1, k.stripe); g.R(31, 12 + oy, 2, 1, k.stripe);
-                    g.R(24, 11 + oy, 7, 3, k.muzzle); g.P(23, 12 + oy, k.muzzle); g.P(31, 12 + oy, k.muzzle); break;
-                case "rabbit": g.R(25, 11 + oy, 5, 3, k.muzzle); g.P(27, 13 + oy, "#ffffff"); g.P(23, 11 + oy, "#f8c9d2"); g.P(31, 11 + oy, "#f8c9d2"); break;
-                case "fox": g.R(21, 11 + oy, 5, 3, k.muzzle); g.R(29, 11 + oy, 5, 3, k.muzzle); g.R(25, 12 + oy, 5, 2, k.muzzle); g.R(23, 7 + oy, 9, 1, k.furS); break;
-                case "elephant":
-                    g.R(23, 7 + oy, 9, 1, k.furS);
-                    if (trunkUp) { g.R(26, 7 + oy, 3, 5, k.fur); g.R(27, 3 + oy, 3, 4, k.fur); g.R(29, 1 + oy, 3, 3, k.fur); g.P(31, 1 + oy, k.furS); g.P(27, 9 + oy, k.furS); g.P(28, 5 + oy, k.furS); g.R(26, 12 + oy, 3, 2, "#5a1a24"); g.P(27, 13 + oy, "#ff8fa0"); }
-                    else { g.R(26, 11 + oy, 3, 4, k.fur); g.R(26, 15 + oy, 3, 2, k.fur); g.R(27, 17 + oy, 3, 1, k.fur); g.P(27, 12 + oy, k.furS); g.P(27, 14 + oy, k.furS); }
-                    g.P(25, 12 + oy, k.furS); g.P(29, 12 + oy, k.furS);
-                    g.R(23, 13 + oy, 2, 1, k.tusk); g.P(22, 14 + oy, k.tusk); g.R(30, 13 + oy, 2, 1, k.tusk); g.P(32, 14 + oy, k.tusk); break;
-                case "shark":
-                    g.R(22, 11 + oy, 11, 3, k.belly); g.R(21, 9 + oy, 1, 4, k.belly); g.R(33, 9 + oy, 1, 4, k.belly);
-                    g.P(22, 9 + oy, k.furS); g.P(22, 10 + oy, k.furS); g.P(32, 9 + oy, k.furS); g.P(32, 10 + oy, k.furS);
-                    g.R(24, 12 + oy, 7, 1, "#3a2030"); g.P(24, 12 + oy, k.teeth); g.P(26, 12 + oy, k.teeth); g.P(28, 12 + oy, k.teeth); g.P(30, 12 + oy, k.teeth); break;
-            }
-        }
-
-        // no clothes on this one: a round, fluffy body and a cream belly
-        static void DrawFurBody(Layer g, CatDef k, int by)
-        {
-            g.R(21, 19 + by, 1, 8, k.fur); g.R(33, 19 + by, 1, 8, k.fur); g.R(22, 27 + by, 11, 3, k.fur);
-            g.R(25, 17 + by, 5, 11, k.belly); g.R(24, 19 + by, 7, 7, k.belly); g.R(26, 28 + by, 3, 1, k.belly);
-            g.P(22, 21 + by, k.furS); g.P(32, 21 + by, k.furS); g.P(22, 25 + by, k.furS); g.P(32, 25 + by, k.furS);
-        }
-
-        // wolf howling: head thrown back, snout to the sky, eyes squeezed shut
-        void DrawHowlHead(Layer g, Pose p, CatDef k, int oy)
-        {
-            string F = k.fur, S = k.furS, M = k.muzzle ?? k.fur, D = "#3a1420", E = k.pupil ?? "#1d1b21";
-            g.R(19, 6 + oy, 4, 2, k.earC ?? F); g.P(18, 7 + oy, k.earC ?? F); g.R(20, 7 + oy, 2, 1, k.earIn ?? S);
-            g.R(22, 6 + oy, 8, 8, F); g.R(21, 7 + oy, 10, 6, F); g.R(23, 14 + oy, 6, 1, F);
-            g.R(23, 11 + oy, 7, 3, M); g.R(24, 14 + oy, 4, 1, M);
-            for (int i = 0; i < 6; i++) g.R(27 + i, 6 - i + oy, 3, 2, F);
-            for (int i = 0; i < 5; i++) g.R(29 + i, 9 - i + oy, 2, 2, M);
-            for (int i = 0; i < 4; i++) g.P(30 + i, 8 - i + oy, D);
-            g.P(31, 8 + oy, "#ff8fa0");
-            for (int i = 0; i < 5; i++) g.P(27 + i, 5 - i + oy, S);
-            g.P(34, 1 + oy, k.nose ?? E); g.P(34, 0 + oy, k.nose ?? E); g.P(33, 0 + oy, S);
-            g.P(24, 10 + oy, E); g.P(25, 9 + oy, E); g.P(26, 9 + oy, E); g.P(23, 8 + oy, k.dark ?? S);
-            if (k.crown != null) { string c = k.crown; g.R(20, 4 + oy, 6, 2, c); g.P(20, 3 + oy, c); g.P(22, 2 + oy, c); g.P(22, 3 + oy, c); g.P(25, 3 + oy, c); g.P(22, 4 + oy, "#ff4900"); }
-        }
-
-        readonly Layer bigHead = new Layer();
-        void DrawCatHead(Layer g, Pose p, CatDef k)
-        {
-            bigHead.Clear();Pose hp=p.Clone();hp.bob=0;
-            DrawCatHeadCore(bigHead,hp,k);
-            // Inverse sampling makes a wider, taller head without holes between pixels.
-            for(int y=0;y<19;y++)for(int x=14;x<41;x++) {
-                int sx=Rnd(27+(x-27)/1.4),sy=Rnd(14+(y-16)/1.25);
-                if(sy<0 || sy>=Layer.H)continue;
-                int i=(sy*Layer.W+sx)*4;
-                if(bigHead.Px[i+3]>0)g.Blend(x+p.headX,y+p.bob+p.headBob,new Col(bigHead.Px[i],bigHead.Px[i+1],bigHead.Px[i+2],bigHead.Px[i+3]),1);
-            }
-        }
-        void DrawCatHeadCore(Layer g, Pose p, CatDef k)
-        {
-            if (p.howl) { DrawHowlHead(g, p, k, p.bob); return; }
-            int oy = p.bob, el = p.ear > 0 ? 1 : 0;
-            if (k.breed == "maine")
-            {
-                g.R(23, 4 + oy + el, 3, 2, k.fur); g.P(24, 3 + oy + el, k.fur); g.P(24, 2 + oy + el, k.tuft); g.P(24, 5 + oy + el, k.ear); g.P(24, 4 + oy + el, k.ear);
-                g.R(29, 4 + oy, 3, 2, k.fur); g.P(30, 3 + oy, k.fur); g.P(30, 2 + oy, k.tuft); g.P(30, 5 + oy, k.ear); g.P(30, 4 + oy, k.ear);
-                g.R(21, 13 + oy, 13, 2, k.ruff); g.R(22, 15 + oy, 11, 1, k.ruff); g.P(21, 14 + oy, k.ruffS); g.P(33, 14 + oy, k.ruffS); g.P(24, 15 + oy, k.ruffS); g.P(30, 15 + oy, k.ruffS);
-                HeadShape(g, oy, k.fur, "maine");
-                int[][] m = { new[] { 24, 7 }, new[] { 26, 7 }, new[] { 28, 7 }, new[] { 30, 7 }, new[] { 25, 8 }, new[] { 27, 8 }, new[] { 29, 8 } };
-                foreach (int[] q in m) g.P(q[0], q[1] + oy, k.stripe);
-                g.P(22, 10 + oy, k.stripe); g.P(22, 12 + oy, k.stripe); g.P(32, 10 + oy, k.stripe); g.P(32, 12 + oy, k.stripe);
-                g.R(25, 11 + oy, 5, 3, k.muzzle); g.R(23, 13 + oy, 9, 1, k.ruff);
-            }
-            else if (k.ears != null) DrawAnimalFace(g, k, oy, el, p.trunkUp);
-            else
-            {
-                g.R(23, 5 + oy + el, 2, 1, k.tip); g.P(23, 6 + oy, k.fur); g.P(24, 5 + oy + el, k.ear);
-                g.R(30, 5 + oy, 2, 1, k.tip); g.P(30, 5 + oy, k.ear);
-                HeadShape(g, oy, k.fur, "golden");
-                g.R(23, 6 + oy, 9, 1, k.tip); g.R(22, 7 + oy, 11, 1, k.furS); g.P(21, 9 + oy, k.furS); g.P(33, 9 + oy, k.furS);
-                g.R(25, 11 + oy, 5, 3, k.muzzle); g.R(24, 13 + oy, 7, 1, k.muzzle);
-            }
-            if (k.bow != null) { g.P(22, 5 + oy, k.bow); g.P(21, 4 + oy, k.bow); g.P(21, 6 + oy, k.bow); }
-            string lid = k.lid ?? k.pupil;
-            foreach (int[] eye in new[] { new[] { 24, 9 }, new[] { 30, 9 } })
-            {
-                int ex = eye[0] + p.look, ey = eye[1] + oy;
-                if (p.blink) g.P(ex, ey + 1, lid);
-                else if (p.half) { g.P(ex, ey, lid); g.P(ex, ey + 1, k.eye); }
-                else if (p.happy) { g.P(ex - 1, ey + 1, lid); g.P(ex, ey, lid); g.P(ex + 1, ey + 1, lid); }
-                else if (k.breed == "curl") { g.R(ex, ey, 2, 2, k.eye); g.P(ex + (eye[0] == 24 ? 1 : 0), ey + 1, k.pupil); g.P(ex + (eye[0] == 24 ? 0 : 1), ey, "#ffffff"); }
-                else { g.R(ex, ey, 1, 2, k.eye); g.P(ex, ey + 1, k.pupil); }
-            }
-            if (k.nose != null) g.P(27, 11 + oy, k.nose);
-            int mouthY = k.breed == "shark" || k.breed == "croc" ? 13 : 12;
-            if (k.breed != "elephant" && (p.jaw > 0 || p.lick)) { g.P(27, mouthY + oy, "#c2455a"); if (p.lick) g.P(27, mouthY + 1 + oy, "#ff8fa0"); }
-            if (p.roar) // huge open mouth with fangs, angry brows
-            {
-                string D = "#5a1a24";
-                g.R(24, 11 + oy, 7, 3, D); g.P(24, 11 + oy, "#ffffff"); g.P(30, 11 + oy, "#ffffff"); g.P(25, 13 + oy, "#ffffff"); g.P(29, 13 + oy, "#ffffff"); g.P(27, 13 + oy, "#ff8fa0"); g.P(26, 13 + oy, "#ff8fa0");
-                g.R(23, 8 + oy, 2, 1, k.stripe ?? k.furS); g.R(30, 8 + oy, 2, 1, k.stripe ?? k.furS);
-            }
-            if (p.angry)
-            {
-                string B = "#24170f";
-                g.P(22, 7 + oy, B); g.P(23, 7 + oy, B); g.P(24, 8 + oy, B); g.P(25, 8 + oy, B); g.P(29, 8 + oy, B); g.P(30, 8 + oy, B); g.P(31, 7 + oy, B); g.P(32, 7 + oy, B);
-                if (p.hiss) { g.R(25, 12 + oy, 5, 2, "#5a1a24"); g.P(25, 12 + oy, "#ffffff"); g.P(29, 12 + oy, "#ffffff"); g.P(27, 13 + oy, "#ff8fa0"); }
-            }
-            if (p.blush) { g.R(22, 11 + oy, 2, 2, "#ff7d93"); g.R(31, 11 + oy, 2, 2, "#ff7d93"); g.P(22, 11 + oy, "#ffb0bf"); g.P(31, 11 + oy, "#ffb0bf"); }
-            if (p.slap) { string c = "#e8455a"; g.P(24, 9 + oy, c); g.P(23, 8 + oy, c); g.P(22, 9 + oy, c); g.P(21, 10 + oy, c); g.R(22, 10 + oy, 3, 2, c); g.P(25, 11 + oy, c); }
-            if (p.hat) { g.R(20, 4 + oy, 15, 1, "#16141a"); g.R(22, 3 + oy, 11, 1, "#16141a"); g.R(23, 0 + oy, 9, 3, "#1f1c24"); g.R(23, 2 + oy, 9, 1, "#f4f1ea"); g.P(24, 0 + oy, "#2e2a35"); }
-            if (p.mouth) // calling out: mouth wide open
-            {
-                string D = "#5a1a24", T = "#ff8fa0", Wt = "#ffffff";
-                if (k.breed == "lion" || k.breed == "tiger") { g.R(25, 12 + oy, 5, 2, D); g.P(25, 12 + oy, Wt); g.P(29, 12 + oy, Wt); g.P(27, 13 + oy, T); }
-                else if (k.breed == "shark") { g.R(23, 12 + oy, 9, 2, "#3a2030"); for (int x = 23; x < 32; x += 2) { g.P(x, 12 + oy, Wt); g.P(x + 1, 13 + oy, Wt); } }
-                else if (k.breed == "croc") { g.R(22, 13 + oy, 11, 2, "#2f5525"); for (int x = 23; x < 32; x += 2) g.P(x, 13 + oy, Wt); g.P(27, 14 + oy, T); }
-                else if (k.breed == "elephant") g.R(24, 13 + oy, 2, 1, D);
-                else { g.R(26, 12 + oy, 3, 2, D); g.P(27, 13 + oy, T); }
-            }
-            if (k.crown != null)
-            {
-                string c = k.crown;
-                g.R(24, 3 + oy, 7, 2, c); g.P(24, 2 + oy, c); g.P(27, 1 + oy, c); g.P(27, 2 + oy, c); g.P(30, 2 + oy, c);
-                g.P(27, 3 + oy, "#ff4900"); g.P(25, 4 + oy, "#c99a12"); g.P(29, 4 + oy, "#c99a12");
-            }
-            if (p.noWhisk || k.whisk == null) return;
-            int wl = k.breed == "maine" ? 20 : 19;
-            foreach (int wy in new[] { 10, 12 }) { g.R(wl, wy + oy, 2, 1, k.whisk); g.R(54 - wl - 1, wy + oy, 2, 1, k.whisk); }
-        }
-
-        void DrawSkel(Layer g, Pose p, CatDef k, string[] a, double t)
-        {
-            g.Clear(); g.OY = -6;
-            string b = a[0], bs = a[1];
-            int by = p.bob;
-            double[][] tp = TailPts(t, false);
-            for (int i = 1; i < tp.Length; i++)
-            {
-                g.P(Math.Round(tp[i - 1][0], MidpointRounding.AwayFromZero), Math.Round(tp[i - 1][1], MidpointRounding.AwayFromZero), b);
-                g.P(Math.Round((tp[i - 1][0] + tp[i][0]) / 2, MidpointRounding.AwayFromZero), Math.Round((tp[i - 1][1] + tp[i][1]) / 2, MidpointRounding.AwayFromZero), bs);
-            }
-            g.OY = 0;
-            g.L(24, 27, 21, 29, b); g.L(30, 27, 33, 29, b);
-            g.R(21, 30, 5, 1, b); g.R(29, 30, 5, 1, b);
-            g.R(24, 29, 7, 1, bs);
-            g.R(27, 15 + by, 1, 13, b);
-            for (int i = 0; i < 4; i++) { int y = 17 + i * 2 + by, w = 4 - (i > 2 ? 1 : 0); g.R(27 - w, y, w, 1, b); g.R(28, y, w, 1, b); g.P(27 - w, y + 1, bs); g.P(27 + w, y + 1, bs); }
-            if (k.outfit == "suit") { g.R(26, 15 + by, 3, 1, k.shirt); g.R(27, 16 + by, 1, 6, k.tie); }
-            else if (k.outfit != "fur") { g.R(25, 15 + by, 5, 1, k.shirt); if (k.bow != null) { g.P(26, 16 + by, k.bow); g.P(28, 16 + by, k.bow); g.P(27, 16 + by, "#c43600"); } }
-            if (!inputPose) {
-            g.L(22, 17 + by, p.plx, p.ply - 1, b); g.L(32, 17 + by, p.prx + 1, p.pry - 1, b);
-            g.P(p.plx, p.ply, b); g.P(p.plx + 1, p.ply, bs); g.P(p.prx, p.pry, bs); g.P(p.prx + 1, p.pry, b);
-            }
-            if (p.mug) { g.R(p.plx - 1, p.ply - 3, 3, 3, "#ff4900"); g.P(p.plx - 2, p.ply - 2, "#c43600"); }
-            int oy = by + p.headBob;
-            string ears = k.ears ?? (k.breed == "maine" ? "pointy" : "round");
-            if (ears == "pointy") { g.R(23, 4 + oy, 3, 2, b); g.R(29, 4 + oy, 3, 2, b); g.P(24, 3 + oy, b); g.P(30, 3 + oy, b); }
-            else if (ears == "round" || ears == "floppy") { g.R(23, 5 + oy, 2, 1, b); g.R(30, 5 + oy, 2, 1, b); }
-            else if (ears == "long") { g.R(23, 0 + oy, 2, 6, b); g.R(30, 0 + oy, 2, 6, b); g.P(23, 2 + oy, bs); g.P(31, 3 + oy, bs); }
-            else if (ears == "fin") { g.P(27, 2 + oy, b); g.R(26, 3 + oy, 3, 1, b); g.R(25, 4 + oy, 5, 2, b); }
-            else if (ears == "ossicones") { g.R(24, 2 + oy, 1, 4, b); g.R(30, 2 + oy, 1, 4, b); g.R(23, 1 + oy, 2, 1, bs); g.R(30, 1 + oy, 2, 1, bs); }
-            else if (ears == "big") { g.R(17, 7 + oy, 4, 7, bs); g.R(34, 7 + oy, 4, 7, bs); }
-            HeadShape(g, oy, b, k.shape ?? k.breed); g.R(23, 14 + oy, 9, 1, bs);
-            if (k.tusk != null) { g.R(23, 13 + oy, 2, 1, b); g.P(22, 14 + oy, b); g.R(30, 13 + oy, 2, 1, b); g.P(32, 14 + oy, b); }
-            if (k.crown != null) { g.R(24, 3 + oy, 7, 2, k.crown); g.P(24, 2 + oy, k.crown); g.P(27, 1 + oy, k.crown); g.P(30, 2 + oy, k.crown); }
-            if (k.bow != null) { g.P(22, 5 + oy, k.bow); g.P(21, 4 + oy, k.bow); g.P(21, 6 + oy, k.bow); }
-            int side = 0;
-            foreach (int[] eye in new[] { new[] { 23, 9 }, new[] { 30, 9 } })
-            {
-                int ex = eye[0] + p.look, ey = eye[1] + oy;
-                if (p.blink || p.happy) { g.R(ex, ey + 1, 2, 1, "#2a2224"); side++; continue; }
-                g.R(ex, ey, 2, 2, "#2a2224");
-                int lx = side == 0 ? ex + 1 : ex, ly = ey + 1;
-                double pulse = .55 + .45 * Math.Sin(t * 4 + side);
-                string halo = "rgba(255,40,40," + (.18 + .22 * pulse).ToString("0.00", System.Globalization.CultureInfo.InvariantCulture) + ")";
-                foreach (int[] d in new[] { new[] { -1, 0 }, new[] { 1, 0 }, new[] { 0, -1 }, new[] { 0, 1 } })
-                {
-                    int x = lx + d[0], y = ly + d[1];
-                    if (!(x >= ex && x <= ex + 1 && y >= ey && y <= ey + 1)) g.P(x, y, halo);
-                }
-                g.P(lx, ly, pulse > .5 ? "#ff3b3b" : "#e01e1e");
-                side++;
-            }
-            g.P(27, 11 + oy, "#2a2224");
-            int jo = p.jaw > 0 || p.lick ? 1 : 0;
-            g.R(25, 13 + oy + jo, 5, 1, "#2a2224"); g.P(26, 13 + oy + jo, b); g.P(28, 13 + oy + jo, b);
-        }
-
-        void DrawGrave(Layer g, double t, CatDef k)
-        {
-            string st = "#b9bcc6", ss = "#9497a3", sd = "#6e717c";
-            g.R(22, 10, 11, 18, st); g.R(23, 9, 9, 1, st); g.R(22, 9, 2, 1, st); g.R(31, 9, 2, 1, st);
-            g.R(22, 7, 3, 2, st); g.R(30, 7, 3, 2, st); g.P(23, 6, st); g.P(31, 6, st);
-            g.R(32, 10, 1, 18, ss); g.R(22, 10, 1, 18, "#c9ccd5");
-            string[][] letters = { new[] { "110", "101", "110", "101", "101" }, new[] { "1", "1", "1", "1", "1" }, new[] { "110", "101", "110", "100", "100" } };
-            int x = 23;
-            foreach (string[] L3 in letters) { for (int y = 0; y < 5; y++) for (int i = 0; i < L3[y].Length; i++) if (L3[y][i] == '1') g.P(x + i, 12 + y, sd); x += L3[0].Length + 1; }
-            g.R(24, 19, 7, 1, ss); g.R(25, 21, 5, 1, ss);
-            g.P(25, 24, sd); g.P(29, 24, sd); g.P(27, 25, "#f4a9b6");
-            if (k.tie != null) { g.R(26, 10, 3, 1, k.shirt); g.R(27, 11, 1, 5, k.tie); }
-            if (k.bow != null) { g.P(23, 9, k.bow); g.P(22, 8, k.bow); g.P(22, 10, k.bow); }
-            g.R(19, 40, 17, 2, "#7a5233"); g.R(21, 39, 13, 1, "#8e6340");
-            object[][] flowers = { new object[] { 21, 38, "#ff8fb3" }, new object[] { 25, 38, "#ffd23f" }, new object[] { 31, 38, "#9fd0ff" } };
-            for (int i = 0; i < flowers.Length; i++)
-            {
-                int fx = (int)flowers[i][0], fy = (int)flowers[i][1]; string c = (string)flowers[i][2];
-                g.P(fx, fy + 1, "#59a343"); g.P(fx, fy, c); if (Math.Sin(t * 2 + i) > .6) g.P(fx + 1, fy, c);
-            }
-            DrawGhost(g, t, 1);
-        }
-
-        void DrawGhost(Layer g, double t, int baseY)
-        {
-            int gy = (int)Math.Round(baseY + Math.Sin(t * 1.6) * 1.5), gx = (int)Math.Round(36 + Math.Sin(t * .9) * 2);
-            g.Alpha = .85;
-            g.R(gx, gy + 1, 5, 4, "#f4f8ff"); g.P(gx, gy, "#f4f8ff"); g.P(gx + 4, gy, "#f4f8ff"); g.P(gx, gy + 5, "#f4f8ff"); g.P(gx + 2, gy + 5, "#f4f8ff"); g.P(gx + 4, gy + 5, "#f4f8ff");
-            g.P(gx + 1, gy + 2, "#3a3550"); g.P(gx + 3, gy + 2, "#3a3550"); g.P(gx + 2, gy + 3, "#ff9fa8");
-            g.Alpha = 1;
-        }
-
-        void DrawCobwebs(Layer g, int amount)
-        {
-            string c = "rgba(255,255,255,.75)";
-            g.L(32, 6, 37, 13, c); if (amount > 1) g.L(33, 9, 38, 15, c);
-            g.L(20, 11, 23, 4, c); for (int i = 0; i < 3; i++) g.P(20 + i, 13 + i, c);
-        }
-
-        double LineAt(double lv, int x, double t)
-        {
-            return FLOOR - lv * (FLOOR - TOP) + Math.Round(Math.Sin(x * 1.9 + t * 2.2) * .9 + Math.Sin(x * .7 - t * 1.3) * .8, MidpointRounding.AwayFromZero);
-        }
-
-        // ---------- desk props, bed, standing / lying cat ----------
-        static void DrawFront(Layer g, double t, int bowl, int phone, bool chopInPaw)
-        {
-            if (bowl > 0) // ramen bowl: 1 full, 2 eaten
-            {
-                g.R(23, 25, 9, 3, "#f4f1ea"); g.R(24, 28, 7, 1, "#d8d2c4"); g.R(22, 24, 11, 1, "#ffffff");
-                g.R(23, 26, 9, 1, "#e0503c"); g.P(25, 26, "#ffffff"); g.P(28, 26, "#ffffff"); g.P(31, 26, "#ffffff");
-                if (bowl == 1)
-                {
-                    g.R(23, 23, 9, 1, "#f2c84b"); g.P(24, 22, "#f2c84b"); g.P(27, 22, "#ffe08a"); g.P(26, 23, "#e98a7a"); g.P(29, 22, "#59a343"); g.P(30, 23, "#f7f3e6");
-                    int s = (int)(Math.Floor(t * 3) % 3); g.Alpha = .55;
-                    g.P(25 + s % 2, 20 - s % 2, "#ffffff"); g.P(29 - (s == 1 ? 1 : 0), 19, "#ffffff"); g.P(27, 17 + s % 2, "#ffffff"); g.Alpha = 1;
-                }
-                else { g.R(23, 23, 9, 1, "#c9c2b2"); g.P(26, 23, "#f2c84b"); }
-                if (!chopInPaw) { g.L(30, 22, 35, 25, "#8a5f3c"); g.L(31, 22, 35, 24, "#a7764d"); }
-            }
-            if (phone > 0) // 2 = ringing
-            {
-                bool blinkOn = Math.Floor(t * 6) % 2 == 1;
-                int j = phone == 2 ? (Math.Floor(t * 24) % 2 == 1 ? 1 : -1) : 0;
-                g.R(34 + j, 26, 4, 2, "#1b1a22"); g.R(35 + j, 26, 2, 1, phone == 2 ? (blinkOn ? "#9fe6b0" : "#ffffff") : "#3b4a6b");
-                if (phone == 2 && blinkOn) { g.P(33, 24, "#ffffff"); g.P(39, 24, "#ffffff"); g.P(32, 23, "#ffffff"); g.P(40, 23, "#ffffff"); }
-            }
-        }
-
-        static void DrawBed(Layer g, double t, string state, bool ring, bool lamp, bool pull)
-        {
-            for (int x = 3; x < 54; x++) { g.P(x, 42, "rgba(120,80,30,.22)"); if (x > 8 && x < 48) g.P(x, 43, "rgba(120,80,30,.22)"); }
-            // small window (right), pendant lamp with a pull chain over the pillow
-            g.R(33, 4, 12, 10, "#3b3a45"); g.R(34, 5, 10, 8, "#8fd3ff"); g.R(34, 10, 10, 3, "#bfe6ff"); g.R(38, 5, 1, 8, "#3b3a45"); g.R(34, 8, 10, 1, "#3b3a45"); g.P(41, 6, "#fff4c2");
-            if (lamp) for (int y = 11; y < 33; y++) { int w = (int)Math.Round(3 + (y - 11) * .7); g.R(14 - w, y, w * 2 + 1, 1, "rgba(255,214,120,.13)"); }
-            g.R(14, 0, 1, 6, "#3b3a45"); g.R(11, 6, 7, 1, "#c43600"); g.R(10, 7, 9, 2, "#ff4900"); g.R(9, 9, 11, 1, "#c43600");
-            g.R(12, 10, 5, 1, lamp ? "#fff4c2" : "#5a5560"); if (lamp) { g.P(13, 11, "#fff4c2"); g.P(15, 11, "#fff4c2"); }
-            int cy = pull ? 2 : 0; g.R(20, 10, 1, 3 + cy, "#b9b4aa"); g.R(20, 13 + cy, 1, 2, "#ffd166");
-            g.R(3, 19, 4, 23, "#7a5233"); g.R(3, 19, 4, 1, "#a7764d"); g.R(4, 18, 2, 1, "#a7764d");
-            g.R(44, 27, 3, 15, "#7a5233"); g.R(44, 27, 3, 1, "#a7764d");
-            g.R(7, 35, 37, 2, "#8a5f3c"); g.R(7, 37, 37, 1, "#6e4a2e"); g.R(8, 38, 2, 4, "#7a5233"); g.R(41, 38, 2, 4, "#7a5233");
-            g.R(7, 31, 37, 4, "#f4f1ea"); g.R(7, 34, 37, 1, "#d8d2c4");
-            g.R(7, 26, 11, 5, "#ffffff"); g.R(7, 30, 11, 1, "#dcd7cc"); g.P(7, 26, "#dcd7cc"); g.P(17, 26, "#dcd7cc");
-            string bl = "#4f7bd6", blS = "#3a5fb0", blL = "#7fa3ec";
-            if (state == "sleep") { /* the cat + its blanket are drawn by DrawLying */ }
-            else if (state == "messy")
-            {
-                g.R(32, 28, 12, 4, bl); g.R(32, 28, 12, 1, blL); g.R(30, 30, 3, 2, bl); g.P(35, 30, blS); g.P(39, 30, blS); g.P(42, 29, blS);
-            }
-            else
-            {
-                g.R(17, 29, 27, 3, bl); g.R(17, 29, 27, 1, blL); for (int x = 20; x < 43; x += 4) g.P(x, 31, blS);
-            }
-            g.R(48, 32, 8, 10, "#8a5f3c"); g.R(48, 32, 8, 1, "#a7764d"); g.R(49, 36, 6, 1, "#6e4a2e"); g.P(52, 34, "#e0cfae");
-            int j = ring ? (Math.Floor(t * 20) % 2 == 1 ? 1 : -1) : 0;
-            g.R(49 + j, 27, 6, 5, "#ff4900"); g.R(50 + j, 28, 4, 3, "#fff4e6"); g.P(52 + j, 29, "#1b1a22"); g.P(52 + j, 28, "#1b1a22"); g.P(53 + j, 29, "#1b1a22");
-            g.P(49 + j, 26, "#ffd166"); g.P(54 + j, 26, "#ffd166"); g.P(49 + j, 32, "#3b3a45"); g.P(54 + j, 32, "#3b3a45");
-            if (ring && Math.Floor(t * 8) % 2 == 1) { g.P(47, 26, "#ffffff"); g.P(46, 25, "#ffffff"); g.P(56, 26, "#ffffff"); g.P(57, 25, "#ffffff"); g.P(52, 24, "#ffffff"); }
-        }
-
-        void DrawStand(Layer g, double x, StandOpts o, double t)
-        {
-            CatDef k = CatDef.All[o.skin != null && CatDef.All.ContainsKey(o.skin) ? o.skin : Gender];
-            int sx = g.OX, sy = g.OY; g.OX += Rnd(x) - 27; g.OY += o.y;
-            int st = o.step, by = st != 0 ? -1 : 0;
-            double s = Math.Sin(t * 5);
-            if (k.tail == "puff") g.R(31, 24, 3, 3, k.tailC);
-            else if (k.tail == "fin") { g.L(31, 26, 34, 25, k.fur, 2); g.R(35, 22 + Rnd(s), 1, 6, k.fur); g.P(36, 21 + Rnd(s), k.fur); g.P(36, 27, k.fur); }
-            else
-            {
-                g.L(31, 26, 35, 24, k.fur, k.tailW); g.L(35, 24, 36 + s, 20, k.fur, k.tailW);
-                if (k.tip != null) g.P(Rnd(36 + s), 20, k.tip);
-                if (k.stripe != null) g.P(34, 24, k.stripe);
-            }
-            int lyL = st == 1 ? -2 : 0, lyR = st == -1 ? -2 : 0;
-            if (o.moon == 0 || o.moon == 1) // moonwalk: one leg straight & flat, sliding back; the other knee bent, up on its toe (white socks)
-            {
-                if (o.moon == 0) { MoonFlat(g, k, 24); MoonBent(g, k, 29); } else { MoonBent(g, k, 24); MoonFlat(g, k, 29); }
-            }
-            else
-            {
-                if (o.kick) { g.L(24, 27, 19, 33, k.leg, 2); g.R(17, 33, 3, 2, k.shoe); }
-                else { g.R(24, 27, 2, 12 + lyL, k.leg); g.R(23, 39 + lyL, 3, 2, k.shoe); }
-                g.R(29, 27, 2, 12 + lyR, k.leg); g.R(29, 39 + lyR, 3, 2, k.shoe);
-            }
-            if (k.outfit == "dress") { g.R(22, 26 + by, 11, 3, k.suit); g.R(21, 29 + by, 13, 1, k.suitS); }
-            g.R(22, 15 + by, 11, 12, k.suit); g.R(22, 15 + by, 1, 12, k.suitS); g.R(32, 15 + by, 1, 12, k.suitS);
-            if (k.outfit == "suit") { g.R(26, 15 + by, 3, 4, k.shirt); g.R(27, 16 + by, 1, 1, k.tie); g.R(27, 17 + by, 1, 5, k.tie); g.P(25, 16 + by, k.suitS); g.P(29, 16 + by, k.suitS); }
-            else { g.R(25, 15 + by, 5, 1, k.shirt); g.P(26, 16 + by, k.shirt); g.P(28, 16 + by, k.shirt); if (k.bow != null) { g.P(26, 16 + by, k.bow); g.P(28, 16 + by, k.bow); g.P(27, 16 + by, "#c43600"); } }
-            if (k.outfit == "fur") DrawFurBody(g, k, by);
-            int plx = 19, ply = 25 - (st == -1 ? 1 : 0) + by, prx = 34, pry = 25 - (st == 1 ? 1 : 0) + by;
-            if (o.arms == "up") { plx = 19; ply = 4; prx = 35; pry = 4; }
-            if (o.arms == "wave") { prx = 36; pry = Math.Floor(t * 6) % 2 == 1 ? 5 : 7; }
-            if (o.phone) { prx = 33; pry = 12 + by; }
-            if (o.arms == "pull") { plx = 17; ply = o.pulled ? 15 : 13; }
-            if (o.arms == "cheek") { plx = 22; ply = 12 + by; }
-            if (o.arms == "offer") { plx = 24; ply = 19 + by; prx = 30; pry = 19 + by; }
-            if (o.arms == "hat") { prx = 33; pry = 3 + by; }
-            if (o.arms == "point") { prx = 37; pry = 6 + by; plx = 19; ply = 27 + by; }
-            if (o.arms == "hips") { plx = 21; ply = 23 + by; prx = 33; pry = 23 + by; }
-            if (o.phone) { prx = 33; pry = 12 + by; }
-            g.L(22, 17 + by, plx + 1, ply - 1, k.suit, 2); g.L(32, 17 + by, prx, pry - 1, k.suit, 2);
-            g.R(plx, ply, 2, 1, o.glove ? "#ffffff" : k.paw); g.R(prx, pry, 2, 1, k.paw);
-            if (o.glove) { g.P(plx, ply - 1, "#ffffff"); g.P(plx + 1, ply - 1, "#e8e4dc"); }
-            if (o.bag) { g.R(plx - 2, ply + 1, 5, 5, "#7a5233"); g.R(plx - 1, ply, 3, 1, "#4e3524"); g.R(plx - 2, ply + 2, 5, 1, "#8a6342"); }
-            DrawCatHead(g, new Pose { bob = by, look = o.look, blink = o.blink, happy = o.happy, jaw = o.jaw, half = o.half, blush = o.blush, slap = o.slap, hat = o.hat }, k);
-            if (o.flowers) DrawBouquet(g, 27, 17 + by);
-            if (o.phone) { g.R(34, 8 + by, 2, 5, "#1b1a22"); g.P(34, 9 + by, "#3b4a6b"); }
-            if (o.sweat) { g.P(33, 7 + by, "#9fd0ff"); g.P(33, 8 + by, "#9fd0ff"); }
-            g.OX = sx; g.OY = sy;
-        }
-
-        static void MoonFlat(Layer g, CatDef k, int x) { g.R(x, 27, 2, 10, k.leg); g.R(x, 37, 2, 2, "#f4f1ea"); g.R(x - 1, 39, 4, 2, k.shoe); }
-        static void MoonBent(Layer g, CatDef k, int x)
-        {
-            g.R(x, 27, 2, 5, k.leg); g.R(x + 1, 31, 2, 2, k.leg); g.R(x + 2, 33, 2, 3, k.leg); g.R(x + 2, 36, 2, 2, "#f4f1ea");
-            g.R(x + 2, 38, 2, 1, k.shoe); g.R(x + 3, 39, 2, 1, k.shoe); g.P(x + 5, 40, k.shoe); g.R(x + 3, 40, 2, 1, k.shoe);
-        }
-
-        // cat asleep with its back to us: back of the head on the pillow, a body-shaped lump under the blanket
-        // back of the head when lying on its side (only the upper ear shows, pointing to the headboard) — see Hugh's sketch
-        static readonly Dictionary<string, string[]> BACK_HEAD = new Dictionary<string, string[]> {
-            { "maine", new[] { ".K...........", ".FK..........", ".FFK.........", ".FFFF........", "FFFFFFFF.....", "FFFFFFFFFF...", "FTTFFFFFFFF..", "FFFFFTTFFFFS.", "FFFFFFFFFFSS.", ".FTTFFFFFSSS.", "..FFFFFFSSS..", "...FFFFSS...." } },
-            { "golden", new[] { ".P...........", ".PP..........", ".FFP.........", ".FFFF........", "PFFFFFFF.....", "PFFFFFFFFF...", "PFFFFFFFFFF..", "FFFFFFFFFFFS.", "FFFFFFFFFFSS.", ".FFFFFFFFSSS.", "..FFFFFFSSS..", "...FFFFSS...." } },
-        };
-        static readonly string[] BACK_BASE = { "FFFFFFFF.....", "FFFFFFFFFF...", "FTTFFFFFFFF..", "FFFFFTTFFFFS.", "FFFFFFFFFFSS.", ".FTTFFFFFSSS.", "..FFFFFFSSS..", "...FFFFSS...." };
-        static readonly Dictionary<string, string[]> BACK_EARS = new Dictionary<string, string[]> {
-            { "pointy", new[] { ".K...........", ".EK..........", ".EEK.........", ".EEEE........" } },
-            { "round", new[] { ".............", ".EE..........", "EEEE.........", "EEEE........." } },
-            { "long", new[] { "EE...........", ".EE..........", "..EE.........", "..EEE........" } },
-            { "floppy", new[] { ".............", ".............", ".............", "............." } },
-            { "bumps", new[] { ".............", ".............", ".............", ".EE.........." } },
-            { "fin", new[] { "....E........", "....EE.......", "...EEE.......", "...EEEE......" } },
-            { "ossicones", new[] { "K............", "E...K........", "E...E........", ".EE.E........" } },
-            { "big", new[] { ".............", "EEEEE........", "EEEEEE.......", "EEEEEE......." } },
-        };
-        void DrawLyingHead(Layer g, CatDef k, int ear)
-        {
-            Dictionary<char, string> pal = new Dictionary<char, string>();
-            pal['F'] = k.fur; pal['S'] = k.furS ?? k.fur; pal['T'] = k.stripe ?? k.furS; pal['K'] = k.tuft ?? k.tip ?? k.furS; pal['P'] = k.tip ?? k.furS;
-            List<string> rows;
-            if (BACK_HEAD.ContainsKey(k.breed)) rows = new List<string>(BACK_HEAD[k.breed]);
-            else
-            {
-                string[] top = BACK_EARS.ContainsKey(k.ears ?? "") ? BACK_EARS[k.ears] : BACK_EARS["round"];
-                rows = new List<string>(top); rows.AddRange(BACK_BASE);
-                if (k.ears == "floppy" || k.ears == "big")
-                    for (int y = 4; y <= 9; y++) { string r = rows[y]; rows[y] = r.Substring(0, 1) + (y < 9 ? "EEEE" : "EEE") + r.Substring(y < 9 ? 5 : 4); }
-                string stripes = k.stripe ?? k.spot ?? k.dark ?? k.scale;
-                pal['E'] = k.ears == "ossicones" ? k.oss : (k.earC ?? k.fur);
-                pal['K'] = k.earTip ?? k.ossTip ?? k.earC ?? k.fur;
-                pal['T'] = stripes ?? k.fur;
-                if (k.mane != null) { pal['F'] = k.mane; pal['S'] = "#7d4519"; pal['T'] = k.maneL; }
-            }
-            if (ear > 0) // ear flick
-            {
-                List<string> f = new List<string> { "............." };
-                for (int y = 0; y < 3; y++) f.Add("." + rows[y].Substring(0, 12));
-                for (int y = 4; y < rows.Count; y++) f.Add(rows[y]);
-                rows = f;
-            }
-            for (int y = 0; y < rows.Count; y++)
-                for (int x = 0; x < rows[y].Length; x++)
-                {
-                    string c;
-                    if (pal.TryGetValue(rows[y][x], out c) && c != null) g.P(7 + x, 17 + y, c);
-                }
-            if (k.breed == "golden" && k.bow != null) { g.P(11, 20, k.bow); g.P(12, 19, k.bow); g.P(12, 21, k.bow); }
-        }
-
-        void DrawLying(Layer g, double t, BedOpts o)
-        {
-            CatDef k = CatDef.All[Gender];
-            string bl = "#4f7bd6", blS = "#3a5fb0", blD = "#2c4a8c", blL = "#86a9ee";
-            DrawLyingHead(g, k, o.ear);
-            // blanket wedge: tallest at the shoulder, sloping down to the feet
-            int br = Math.Sin(t * 1.6) > 0 ? 1 : 0;
-            Func<int, int> top = xx => xx < 19 ? 20 : (int)Math.Round(20 + (xx - 19) * .33, MidpointRounding.AwayFromZero) - (xx < 27 ? br : 0) - (xx >= 31 && xx <= 35 ? 1 : 0);
-            for (int x = 17; x < 45; x++)
-            {
-                int ty = top(x);
-                for (int y = ty; y < 34; y++)
-                {
-                    string c = bl;
-                    if (y == ty) c = blL; else if (y >= 31) c = blS;
-                    if (y == 33) c = blD;
-                    if (x >= 36 && x <= 37 && y > ty && y < ty + 3) c = blS;
-                    g.P(x, y, c);
-                }
-            }
-            for (int x = 22; x < 44; x += 5) g.P(x, 30, blS);
-            for (int x = 25; x < 44; x += 5) g.P(x, top(x) + 3, "#6f93e0");
-            g.R(17, 20, 2, 13, "#f4f1ea"); g.R(17, 20, 2, 1, "#ffffff"); g.R(17, 33, 2, 1, "#d8d2c4");
-            double s = Math.Sin(t * (o.awake ? 5 : 1.2));
-            if (k.tail == "puff") g.R(43, 27, 3, 3, k.tailC);
-            else if (k.tail == "fin") { g.R(44, 24, 1, 6, k.fur); g.P(45, 23, k.fur); g.P(45, 29, k.fur); }
-            else
-            {
-                g.L(43, 29, 45 + s * .4, 25, k.fur, k.tailW);
-                if (k.tip != null) g.P(Rnd(45 + s * .4), 24, k.tip);
-                if (k.stripe != null) g.P(44, 27, k.stripe);
-            }
         }
 
         // ---------- scenes: work | lunch | nap | gone | overtime ----------
@@ -1606,7 +901,7 @@ namespace BoneUp
         BedOpts bedO = new BedOpts();
         Action<Pose, double> seatOv;
         int propBowl, propPhone;
-        bool lampOn = true; double dark;
+        bool lampOn = true;
         List<Step> trSteps; int trI; double trT0; Action trEnd;
         readonly HashSet<string> trFlags = new HashSet<string>();
         readonly List<KeyValuePair<double, Action>> timed = new List<KeyValuePair<double, Action>>();
@@ -1704,7 +999,7 @@ namespace BoneUp
             st.AddRange(SighSteps());
             return st;
         }
-        void LeaveDesk() { if (propBowl == 1) propBowl = 2; codeScroll = 0; }
+        void LeaveDesk() { if (propBowl == 1) propBowl = 2; }
         void ArriveDesk() { propBowl = Scene == "lunch" ? 1 : 0; if (Scene != "overtime") propPhone = 0; sceneSince = Now(); }
 
         void StartMove(string from, string to)
@@ -1761,7 +1056,7 @@ namespace BoneUp
                 catMode = loc == "desk" ? "seat" : loc == "bed" ? "bed" : "none";
                 camX = 0; bedO = new BedOpts();
                 propBowl = sc == "lunch" ? 1 : 0; propPhone = 0;
-                lampOn = loc != "bed"; dark = lampOn ? 0 : 1;
+                lampOn = loc != "bed";
                 return;
             }
             Settle();
@@ -2109,7 +1404,6 @@ namespace BoneUp
             if (Level >= 1 && (!Active || Away)) SkelSince += dt * 1000;
             int ai = Level >= 1 ? AgeIndex(now) : 0;
             if(ai>lastAgeIdx) {lastAgeIdx=ai;SayIf("起来活动一下吧", "猫猫困得打盹了，陪它伸个懒腰吧", 6000);}
-            codeScroll += dt * (!Active ? 0 : Level < 1 ? 2.2 : ai < 2 ? 1 : .25);
 
             // scene transitions (walking to bed, leaving, coming back) + delayed bits
             if(timed.Count>0) { var due=timed.Where(tq=>tq.Key<=now).ToList();foreach(var q in due){timed.Remove(q);q.Value();} }
@@ -2135,16 +1429,9 @@ namespace BoneUp
             SleepPose(p,now);
             if (catMode == "bed" && !inTr && rnd.NextDouble() < .012) Burst("zbed", 1);
 
-            CatDef k2 = CatDef.All[Gender];
-            Out.Clear(); Body.Clear(); Front.Clear();
-            bool deskOn = Active && (Scene == "work" || Scene == "overtime") && catMode == "seat";
             VisualPose=p;
             FxList.RemoveAll(f => now - f.t0 > f.life);
-            // lights off for the nap: the room goes dim
-            dark += ((lampOn ? 0 : 1) - dark) * Math.Min(1, dt * 5);
-            if (dark > .01 && camX > 0) foreach (Layer ly in new[] { Out, Body, Front }) { ly.Atop = true; ly.Alpha = .55 * dark; ly.R(0, 0, W, H, "#101430"); ly.Alpha = 1; ly.Atop = false; }
-
-            StepParts(Front, dt);
+            StepParts(dt);
             ShakeX = now < shakeUntil ? (int)Math.Round((rnd.NextDouble() - .5) * 2) : 0;
             if (now - lastSave > 10000) { lastSave = now; Save(); }
         }
@@ -2160,7 +1447,7 @@ namespace BoneUp
         {
             SolidColorBrush b;
             if (brushes.TryGetValue(css, out b)) return b;
-            Col c = Layer.C(css);
+            Col c = PetArt.C(css);
             b = new SolidColorBrush(Color.FromArgb((byte)Math.Round(c.A * 255), (byte)c.R, (byte)c.G, (byte)c.B)); b.Freeze();
             brushes[css] = b; return b;
         }
@@ -2176,7 +1463,7 @@ namespace BoneUp
             if (Sim == null || Stage == null || Root == null || Sim.FxList.Count == 0 || Stage.ActualWidth <= 0) return;
             Point o;
             try { o = Stage.TranslatePoint(new Point(0, 0), this); } catch (Exception) { return; }
-            double u = Stage.ActualWidth / Layer.W, ox = o.X / u, oy = o.Y / u, W = ActualWidth / u, H = ActualHeight / u;
+            double u = Stage.ActualWidth / PetArt.W, ox = o.X / u, oy = o.Y / u, W = ActualWidth / u, H = ActualHeight / u;
             double now = CatSim.Now();
             dc.PushTransform(new ScaleTransform(u, u));
             foreach (CatSim.FxItem f in Sim.FxList.ToArray())
@@ -2332,24 +1619,53 @@ namespace BoneUp
     {
         public CatSim Sim; public double Unit = 1;
         static readonly Typeface Font = new Typeface("Consolas");
+        static readonly Brush Fill = FrozenBrush(Color.FromRgb(250,249,245));
+        static readonly Pen Border = FrozenBorder();
+        const int CacheLimit = 128;
+        readonly Dictionary<string, DrawingGroup> faces = new Dictionary<string, DrawingGroup>();
+        readonly ScaleTransform scale = new ScaleTransform();
+        readonly TranslateTransform[] positions = new TranslateTransform[24];
+        readonly RotateTransform[] rotations = new RotateTransform[24];
+        static Brush FrozenBrush(Color color) {var b=new SolidColorBrush(color);b.Freeze();return b;}
+        static Pen FrozenBorder() {var p=new Pen(FrozenBrush(Color.FromRgb(217,119,87)),.35);p.Freeze();return p;}
+        DrawingGroup Face(string label)
+        {
+            DrawingGroup face;
+            if(faces.TryGetValue(label,out face))return face;
+            var text=new FormattedText(label,System.Globalization.CultureInfo.InvariantCulture,
+                FlowDirection.LeftToRight,Font,3.1,Brushes.Black);
+            double w=Math.Max(5.5,text.Width+2);
+            face=new DrawingGroup();
+            using(var dc=face.Open()) {
+                dc.DrawRoundedRectangle(Fill,Border,new Rect(-w/2,-3,w,5.5),1,1);
+                dc.DrawText(text,new Point(-text.Width/2,-2.3));
+            }
+            face.Freeze();
+            // Input labels are finite; also bound the cache for programmatic/custom labels.
+            if(faces.Count>=CacheLimit)faces.Clear();
+            faces.Add(label,face);return face;
+        }
         protected override void OnRender(DrawingContext dc)
         {
             if (Sim == null || Sim.FloatingKeys.Count == 0) return;
-            dc.PushTransform(new ScaleTransform(Unit, Unit));
-            double now = CatSim.Now();
+            if(scale.ScaleX!=Unit)scale.ScaleX=scale.ScaleY=Unit;
+            dc.PushTransform(scale);
+            double now = CatSim.Now();int slot=0;
             foreach (CatSim.FloatingKey k in Sim.FloatingKeys)
             {
                 double age = (now - k.At) / 950;
                 if (age < 0 || age > 1) continue;
                 double x = k.X + k.Side * age * 8, y = k.Y - age * 20;
-                var text = new FormattedText(k.Text, System.Globalization.CultureInfo.InvariantCulture,
-                    FlowDirection.LeftToRight, Font, 3.1, Brushes.Black);
-                double w = Math.Max(5.5, text.Width + 2);
+                // At most 24 live keys, matching CatSim's existing limit. Each key needs its
+                // own retained transform; sharing one would move all recorded drawings together.
+                if(slot==positions.Length)break;
+                if(positions[slot]==null){positions[slot]=new TranslateTransform();rotations[slot]=new RotateTransform();}
+                var position=positions[slot];var rotation=rotations[slot++];
+                position.X=x;position.Y=y;rotation.Angle=k.Side*(age*12-5);rotation.CenterX=x;rotation.CenterY=y;
                 dc.PushOpacity(Math.Min(1, (1-age) * 3));
-                dc.PushTransform(new RotateTransform(k.Side * (age * 12 - 5), x, y));
-                dc.DrawRoundedRectangle(new SolidColorBrush(Color.FromRgb(250,249,245)), new Pen(new SolidColorBrush(Color.FromRgb(217,119,87)), .35), new Rect(x-w/2,y-3,w,5.5),1,1);
-                dc.DrawText(text, new Point(x-text.Width/2,y-2.3));
-                dc.Pop(); dc.Pop();
+                dc.PushTransform(rotation);dc.PushTransform(position);
+                dc.DrawDrawing(Face(k.Text));
+                dc.Pop();dc.Pop();dc.Pop();
             }
             dc.Pop();
         }
@@ -2357,7 +1673,7 @@ namespace BoneUp
 
     public class FluidPetView : FrameworkElement
     {
-        public CatSim Sim; public BitmapSource Sprite; public double Unit=1; public bool Arms,HideDesk,HidePaws;
+        public CatSim Sim; public double Unit=1; public bool Arms,HideDesk,HidePaws;
         public bool HandoverActor,FacingRight=true;
         public double SidePose,ArchPose,ArchGather,TailArch,WalkPhase,WalkWeight,TalkPose;
         public Point? LookOverride;
@@ -2712,9 +2028,6 @@ namespace BoneUp
         readonly KeyCapView keyCaps = new KeyCapView { IsHitTestVisible = false };
         bool inputStarted;
         public readonly CatSim Sim = new CatSim();
-        readonly WriteableBitmap roomBmp = NewBmp(), bodyBmp = NewBmp(), frontBmp = NewBmp();
-        readonly byte[] buf = new byte[Layer.W * Layer.H * 4];
-        readonly Image roomImg = new Image(), bodyImg = new Image(), frontImg = new Image();
         readonly FluidPetView fluidBody=new FluidPetView(), fluidArms=new FluidPetView { Arms=true };
         FluidPetView departingCat,incomingCat;
         string handoverTarget,pendingBreed;
@@ -2786,7 +2099,6 @@ namespace BoneUp
         [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr h, out WindowRect rect);
         [StructLayout(LayoutKind.Sequential)] struct CursorPt { public int X, Y; }
         [DllImport("user32.dll")] static extern bool GetCursorPos(out CursorPt p);
-        static WriteableBitmap NewBmp() { return new WriteableBitmap(Layer.W, Layer.H, 96, 96, PixelFormats.Bgra32, null); }
         static Point CursorNow() { CursorPt p; GetCursorPos(out p); return new Point(p.X, p.Y); }
 
         public CatWindow(Controller app)
@@ -3068,14 +2380,10 @@ namespace BoneUp
 
         void BuildBall()
         {
-            foreach(Image im in new[]{roomImg,bodyImg,frontImg}){RenderOptions.SetBitmapScalingMode(im,BitmapScalingMode.NearestNeighbor);im.Stretch=Stretch.Fill;im.IsHitTestVisible=false;}
-            roomImg.Source=roomBmp;bodyImg.Source=bodyBmp;frontImg.Source=frontBmp;
             plate.IsHitTestVisible=false;
-            fluidBody.Sim=fluidArms.Sim=Sim;fluidBody.Sprite=fluidArms.Sprite=bodyBmp;
+            fluidBody.Sim=fluidArms.Sim=Sim;
             fluidBody.IsHitTestVisible=fluidArms.IsHitTestVisible=false;
-            RenderOptions.SetBitmapScalingMode(fluidBody,BitmapScalingMode.NearestNeighbor);
-            frontImg.Visibility=Visibility.Collapsed;
-            plate.Children.Add(roomImg);plate.Children.Add(fluidBody);plate.Children.Add(frontImg);plate.Children.Add(fluidArms);
+            plate.Children.Add(fluidBody);plate.Children.Add(fluidArms);
             keyCaps.Sim=Sim;plate.Children.Add(keyCaps);
             handoverCaption.Background=new SolidColorBrush(Color.FromRgb(250,249,245));
             handoverCaption.BorderBrush=new SolidColorBrush(Color.FromRgb(217,119,87));handoverCaption.BorderThickness=new Thickness(1);
@@ -3087,9 +2395,8 @@ namespace BoneUp
 
         void LayoutBall()
         {
-            plate.Width=Layer.W*unit;plate.Height=Layer.H*unit;plate.Margin=new Thickness(0);
+            plate.Width=PetArt.W*unit;plate.Height=PetArt.H*unit;plate.Margin=new Thickness(0);
             ball.Width=plate.Width;ball.Height=plate.Height;ball.VerticalAlignment=VerticalAlignment.Top;
-            foreach(Image im in new[]{roomImg,bodyImg,frontImg}){im.Width=plate.Width;im.Height=plate.Height;}
             keyCaps.Width=plate.Width;keyCaps.Height=plate.Height;keyCaps.Unit=unit;
             foreach(var v in new[]{fluidBody,fluidArms}){v.Width=plate.Width;v.Height=plate.Height;v.Unit=unit;}
             LayoutRing();
@@ -3260,20 +2567,6 @@ namespace BoneUp
             return Color.FromRgb((byte)((r + m) * 255), (byte)((g + m) * 255), (byte)((b + m) * 255));
         }
 
-        void Blit(Layer l, WriteableBitmap target)
-        {
-            double[] px = l.Px;
-            for (int i = 0; i < Layer.W * Layer.H; i++)
-            {
-                double a = px[i * 4 + 3];
-                buf[i * 4] = (byte)Math.Max(0, Math.Min(255, px[i * 4 + 2]));
-                buf[i * 4 + 1] = (byte)Math.Max(0, Math.Min(255, px[i * 4 + 1]));
-                buf[i * 4 + 2] = (byte)Math.Max(0, Math.Min(255, px[i * 4]));
-                buf[i * 4 + 3] = (byte)Math.Max(0, Math.Min(255, a * 255));
-            }
-            target.WritePixels(new Int32Rect(0, 0, Layer.W, Layer.H), buf, Layer.W * 4, 0);
-        }
-
         public void SetInputSync(bool enabled)
         {
             Sim.ReleaseHeldKeys(); Sim.InputSync = enabled; input.Dispose(); inputStarted = false;
@@ -3281,7 +2574,7 @@ namespace BoneUp
             if (enabled && !inputStarted) ShowBubble("键鼠同步暂未启动", "可右键猫咪，在设置中关闭后重试", 4000);
         }
         double lastHud;
-        bool parkedFrame;
+        bool parkedFrame, keysDirty;
         void RenderUpFeedback(double now)
         {
             double age=now-Sim.RefreshAt;
@@ -3312,7 +2605,7 @@ namespace BoneUp
             }
             Sim.ShowKeyNames = app.Config.ShowKeyNames;
             try { Sim.Frame(); } catch (Exception) { Sim.Recover(); }
-            keyCaps.InvalidateVisual();
+            if(Sim.FloatingKeys.Count>0 || keysDirty){keyCaps.InvalidateVisual();keysDirty=Sim.FloatingKeys.Count>0;}
             double nowF = CatSim.Now();
             UpdateHandover(nowF);
             RenderUpFeedback(nowF);
