@@ -24,9 +24,9 @@ using Microsoft.Win32;
 using Drawing = System.Drawing;
 using WinForms = System.Windows.Forms;
 
-[assembly: System.Reflection.AssemblyVersion("1.2.4.0")]
-[assembly: System.Reflection.AssemblyFileVersion("1.2.4.0")]
-[assembly: System.Reflection.AssemblyInformationalVersion("1.2.4")]
+[assembly: System.Reflection.AssemblyVersion("1.2.5.0")]
+[assembly: System.Reflection.AssemblyFileVersion("1.2.5.0")]
+[assembly: System.Reflection.AssemblyInformationalVersion("1.2.5")]
 
 namespace BoneUp
 {

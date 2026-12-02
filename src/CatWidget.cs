@@ -319,6 +319,7 @@ namespace BoneUp
         public Action<string, string, int> Say = delegate { };
         public Action Grave = delegate { };
         public Action SaveState = delegate { };
+        public Action WakeRendering = delegate { };
         public Action Stood = delegate { };
         // Start/end callbacks flush statistics before the activity classification changes.
         public Action<double> BreakEnding = delegate { };
@@ -429,7 +430,7 @@ namespace BoneUp
 
         /// Time since you last stood up (paused while away / off duty / walking).
         public double SitMs(double now) { return (Active && !Away && !Resting) ? Math.Max(0, now - Math.Max(SitStart, RestUntil)) : 0; }
-        public void RollDay() { string d = DateTime.Now.ToString("yyyy-MM-dd"); if (d != StatsDay) { StatsDay = d; Longest = 0; Stands = 0; LastStand = 0; } }
+        public void RollDay() { string d = DateTime.Now.ToString("yyyy-MM-dd"); if (d != StatsDay) { StatsDay = d; Longest = 0; Stands = 0; LastStand = 0; WakeRendering(); } }
         // why the sitting clock last restarted (shown in the hover tooltip)
         public string SitWhy = "start";
         public static readonly Dictionary<string, string> WhyText = new Dictionary<string, string> {
@@ -496,6 +497,7 @@ namespace BoneUp
 
         public void SetActive(bool on, bool fresh, double since = 0)
         {
+            if(on!=Active)WakeRendering();
             double now = Now();
             bool boot = !booted; booted = true;
             if (on && !Active)
@@ -853,6 +855,12 @@ namespace BoneUp
 
         }
         public int FrameDelay { get { double quiet=Now()-lastInputAt;if(upStretchStarted>0 || (Resting && BreakElapsed(Now())<4500)||Now()-breakReturnAt<400)return 16;return pendingKeys.Count>0 || Now()-catActionStart<6000 || quiet<1100 || trSteps!=null || actName!=null || FxList.Count>0 ? 16 : Active?33:80; } }
+        public bool OffscreenIdle {get {
+            double now=Now();
+            return Scene=="gone" && catMode=="none" && !Active && !Commuting && !demoing && !previewing &&
+                trSteps==null && timed.Count==0 && queuedSounds.Count==0 && parts.Count==0 && FxList.Count==0 &&
+                !healing && !Resting && upStretchStarted<=0 && now>=shakeUntil && now>=FxShakeUntil;
+        }}
         double catActionStart;int catActionKind;
         public double EarTurn;
         void CatIdle(Pose p,double now) {
@@ -1608,9 +1616,9 @@ namespace BoneUp
         static double Bell(double k) { return Math.Sin(Math.PI * Clamp(k, 0, 1)); }
         static int Rnd(double v) { return (int)Math.Floor(v + .5); }
         static int StepOf(double x) { int[] s = { 0, 1, 0, -1 }; return s[(int)Math.Floor(Math.Abs(x) / 2) % 4]; }
-        void Later(double ms, Action f) { timed.Add(new KeyValuePair<double, Action>(Now() + ms, f)); }
+        void Later(double ms, Action f) { timed.Add(new KeyValuePair<double, Action>(Now() + ms, f)); WakeRendering(); }
 
-        void Play(List<Step> steps, Action end) { trSteps = steps; trI = 0; trT0 = Now(); trEnd = end; trFlags.Clear(); }
+        void Play(List<Step> steps, Action end) { trSteps = steps; trI = 0; trT0 = Now(); trEnd = end; trFlags.Clear(); WakeRendering(); }
         void RunTr(double now)
         {
             while (trSteps != null)
@@ -1738,6 +1746,7 @@ namespace BoneUp
         void ApplyScene(string sc, bool animate)
         {
             if (!LOC.ContainsKey(sc)) return;
+            WakeRendering();
             Scene = sc; sceneSince = Now();
             if(sc=="gone") {Commuting=false;trSteps=null;trEnd=null;seatOv=null;actName=null;FinishUpStretch(Now());ReleaseHeldKeys();pendingKeys.Clear();FloatingKeys.Clear();camX=0;fx=27;}
             if(LOC[sc]=="bed") {
@@ -2377,6 +2386,9 @@ namespace BoneUp
         double gazeX,gazeY,eyeTime,eyeClose,turnX,turnY;
         readonly LinearGradientBrush[] forelegs=new LinearGradientBrush[2]; readonly Pen[] forelegPens=new Pen[2];string skin;CatDef def;
         FormattedText[] keyLabels;
+        DrawingGroup keyboardDrawing;
+        TranslateTransform[] keyOffsets;
+        GeometryDrawing[] keyFaces;
         static readonly Geometry deck=Shape("M 14,35.3 L 41.3,35.3 L 43,47.1 L 12.3,47.1 Z"),deckEdge=Shape("M 12.3,47.1 L 43,47.1 L 42.8,48.1 L 12.5,48.1 Z");
         readonly Brush deckShadow=Ink("#b0aea5");
         readonly Brush calico=Ink("#cf9154"),eyeWhite=Ink("#c6c5a9");
@@ -2607,16 +2619,35 @@ namespace BoneUp
             dc.Pop();dc.Pop();
             if(Sim.Level>=1||Sim.VisualMode=="bed")dc.DrawText(sleepy,new Point(38,9-Math.Sin(now/1000)));
         }
-        void Desk(DrawingContext dc) {
-            dc.DrawGeometry(deckShadow,null,deckEdge);dc.DrawGeometry(keyBase,outline,deck);
+        void CacheKeyboard() {
+            if(keyboardDrawing!=null)return;
+            keyboardDrawing=new DrawingGroup();keyOffsets=new TranslateTransform[CatSim.Keys.Length];keyFaces=new GeometryDrawing[CatSim.Keys.Length];
+            var baseDrawing=new DrawingGroup();using(var d=baseDrawing.Open()) {
+                d.DrawGeometry(deckShadow,null,deckEdge);d.DrawGeometry(keyBase,outline,deck);
+            }baseDrawing.Freeze();keyboardDrawing.Children.Add(baseDrawing);
             for(int slot=0;slot<CatSim.Keys.Length;slot++) {
-                CatSim.KeySpec key=CatSim.Keys[slot];double d=Sim.KeyDepth(slot)*.55;
-                dc.PushTransform(new TranslateTransform(0,.28));dc.DrawGeometry(deckShadow,null,key.Top);dc.Pop();
-                dc.PushTransform(new TranslateTransform(0,d));dc.DrawGeometry(d>.08?orange:keyTop,null,key.Top);dc.Pop();
-                var label=keyLabels[slot];
-                dc.PushTransform(new RotateTransform(180,key.X+key.Width/2,key.Y+d+.71));
-                dc.DrawText(label,new Point(key.X+(key.Width-label.Width)/2,key.Y+d+(.0+1.42-label.Height)/2));dc.Pop();
+                CatSim.KeySpec key=CatSim.Keys[slot];
+                var shadow=new DrawingGroup();using(var d=shadow.Open()) {
+                    d.PushTransform(new TranslateTransform(0,.28));d.DrawGeometry(deckShadow,null,key.Top);d.Pop();
+                }shadow.Freeze();keyboardDrawing.Children.Add(shadow);
+                var face=new DrawingGroup();keyOffsets[slot]=new TranslateTransform();face.Transform=keyOffsets[slot];
+                keyFaces[slot]=new GeometryDrawing(keyTop,null,key.Top);face.Children.Add(keyFaces[slot]);
+                var label=new DrawingGroup();using(var d=label.Open()) {
+                    var text=keyLabels[slot];d.PushTransform(new RotateTransform(180,key.X+key.Width/2,key.Y+.71));
+                    d.DrawText(text,new Point(key.X+(key.Width-text.Width)/2,key.Y+(1.42-text.Height)/2));d.Pop();
+                }label.Freeze();face.Children.Add(label);keyboardDrawing.Children.Add(face);
             }
+        }
+        void Desk(DrawingContext dc) {
+            CacheKeyboard();
+            // Retain deck, shadows and glyphs. Only pressed key offsets and fills change per frame.
+            for(int slot=0;slot<CatSim.Keys.Length;slot++) {
+                double depth=Sim.KeyDepth(slot)*.55;
+                if(keyOffsets[slot].Y!=depth)keyOffsets[slot].Y=depth;
+                Brush fill=depth>.08?orange:keyTop;
+                if(keyFaces[slot].Brush!=fill)keyFaces[slot].Brush=fill;
+            }
+            dc.DrawDrawing(keyboardDrawing);
             if(Sim.VisualBowl>0) {
                 dc.DrawRoundedRectangle(cream,outline,new Rect(23.5,34,8,3),1.4,1.4);
                 dc.DrawEllipse(Sim.VisualBowl==1?calico:shade,outline,new Point(27.5,34),4,1);
@@ -2822,6 +2853,7 @@ namespace BoneUp
             Sim.Say = ShowBubble;
             Sim.Grave = delegate { app.CatReachedGrave(); };
             Sim.SaveState = delegate { app.SaveCatState(Sim); };
+            Sim.WakeRendering = delegate { parkedFrame=false;frameTimer.Interval=TimeSpan.FromMilliseconds(16); };
 
             frameTimer.Interval = TimeSpan.FromMilliseconds(16);
             frameTimer.Tick += delegate { Render(); };
@@ -2965,6 +2997,7 @@ namespace BoneUp
 
         public void SetScale(int s)
         {
+            Sim.WakeRendering();
             scale = Math.Max(2, Math.Min(6, s));
             double dpi = 1;
             try { PresentationSource ps = PresentationSource.FromVisual(this); if (ps != null) dpi = ps.CompositionTarget.TransformToDevice.M11; } catch (Exception) { }
@@ -3232,6 +3265,7 @@ namespace BoneUp
             if (enabled && !inputStarted) ShowBubble("键鼠同步暂未启动", "可右键猫咪，在设置中关闭后重试", 4000);
         }
         double lastHud;
+        bool parkedFrame;
         void RenderUpFeedback(double now)
         {
             double age=now-Sim.RefreshAt;
@@ -3246,6 +3280,15 @@ namespace BoneUp
         }
         void Render()
         {
+            double parkedNow=CatSim.Now();
+            bool parked=Sim.OffscreenIdle && !HandoverRunning && !upFeedbackVisible && parkedNow-Sim.RefreshAt>=1100;
+            if(parked && parkedFrame) {
+                // Keep draining input edges and checking z-order, but leave the unchanged drawing alone.
+                if(inputStarted)input.Poll(Sim,true);
+                MaintainTopmost(parkedNow);
+                if(frameTimer.Interval.TotalMilliseconds!=500)frameTimer.Interval=TimeSpan.FromMilliseconds(500);
+                return;
+            }
             if (inputStarted) {
                 Point anchor=fluidBody.PointToScreen(new Point(27.4*unit,20*unit));
                 Sim.PointerAnchorX=anchor.X;Sim.PointerAnchorY=anchor.Y;
@@ -3261,14 +3304,12 @@ namespace BoneUp
             if (nowF < Sim.FxShakeUntil) colPanel.RenderTransform = new TranslateTransform(Math.Round((rnd2.NextDouble() - .5) * 4 * Sim.FxShakeAmp), Math.Round((rnd2.NextDouble() - .5) * 4 * Sim.FxShakeAmp));
             else if (colPanel.RenderTransform != Transform.Identity) colPanel.RenderTransform = Transform.Identity;
             if (Sim.FxList.Count > 0 || fxDirty) { fxView.InvalidateVisual(); fxDirty = Sim.FxList.Count > 0; }
-            DateTime nowT = DateTime.Now;
-            clockText.Text = "";
-            Canvas.SetTop(clockText, 12 * unit + Math.Sin(nowT.TimeOfDay.TotalSeconds * 2) * 2);
             // Pet and desk are resolution-independent vector drawings; no bitmap uploads.
             fluidBody.InvalidateVisual();fluidArms.InvalidateVisual();
             double now = CatSim.Now();
-            int delay=HandoverRunning?16:Sim.FrameDelay;if(frameTimer.Interval.TotalMilliseconds!=delay)frameTimer.Interval=TimeSpan.FromMilliseconds(delay);
-            if(now-lastHud<250)return;lastHud=now;
+            parkedFrame=Sim.OffscreenIdle && !HandoverRunning && !upFeedbackVisible && now-Sim.RefreshAt>=1100;
+            int delay=parkedFrame?500:HandoverRunning?16:Sim.FrameDelay;if(frameTimer.Interval.TotalMilliseconds!=delay)frameTimer.Interval=TimeSpan.FromMilliseconds(delay);
+            if(!parkedFrame && now-lastHud<250)return;lastHud=now;
             // honest sitting clock: bar fills toward one interval (green -> red); past it, red + still counting
             double sit = Sim.SitMs(now), frac = Math.Min(1, sit / Sim.HourMs);
             bool over = sit >= Sim.HourMs;

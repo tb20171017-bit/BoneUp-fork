@@ -6,7 +6,15 @@
 
 [直接下载 ZIP](https://github.com/tb20171017-bit/BoneUp-fork/releases/latest/download/BoneUp-fork-Windows.zip) · [版本说明与校验文件](https://github.com/tb20171017-bit/BoneUp-fork/releases/latest)
 
-## v1.2.4 · 上下班也有自然的四脚步态
+## v1.2.5 · 减少后台刷新，键盘绘制更轻量
+
+- **离场后减少刷新**：猫咪完全下班离场、没有待播放动作或特效时，检查频率从每秒约 12.5 次降为 2 次，停止重复绘制静止画面；继续保留置顶检查和输入事件清理。
+- **有新动作就恢复刷新**：上班、加班返回、预览、调整大小和跨日统计更新会唤醒绘制，不降低敲键、走路和换班时的刷新速度。
+- **缓存键盘固定部分**：复用底板、阴影和键帽文字，只更新变化的键帽位置与颜色；下沉回弹、鼠标和猫爪照常运动，缩放后仍保持矢量清晰度。
+
+已通过三种缩放下的空闲、长按、多键按下和松开共 12 组画面对比；连续 100 次输入、长按回弹、上下班与换班检查通过。这里的刷新次数变化不等同于整机 CPU 或耗电同比下降，实际占用取决于电脑和当前交互。
+
+## 上下班也有自然的四脚步态
 
 上班时猫咪从画面外走近键盘，停稳、转正并坐下；下班时先起身转向，再走到尾巴完全离开画面。上下班与换班共用四只脚交替迈步的动作，身体和尾巴自然跟随。
 
@@ -128,7 +136,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\src\pack.ps1
 
 兼容系统编译器的 C# 5 语法；没有 NuGet 依赖。贡献流程见 [CONTRIBUTING.md](CONTRIBUTING.md)。
 
-维护者生成预编译运行包：`powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\release.ps1 -Version 1.2.4`。输出 `dist/BoneUp-fork-Windows.zip` 和 `dist/SHA256SUMS.txt`，用于 GitHub Release。
+维护者生成预编译运行包：`powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\release.ps1 -Version 1.2.5`。输出 `dist/BoneUp-fork-Windows.zip` 和 `dist/SHA256SUMS.txt`，用于 GitHub Release。
 
 ## 致谢与许可
 
