@@ -2743,6 +2743,18 @@ namespace BoneUp
         readonly Viewbox timeBox = new Viewbox { StretchDirection = StretchDirection.DownOnly };
         readonly Border timeChip = new Border { CornerRadius = new CornerRadius(8), Padding = new Thickness(3, 0, 3, 0) };
         static readonly Color Graphite = Argb(245, 250, 249, 245);
+        static SolidColorBrush HudBrush(Color color) {var brush=new SolidColorBrush(color);brush.Freeze();return brush;}
+        static readonly Brush hudOrange=HudBrush(Color.FromRgb(217,119,87)),hudWarning=HudBrush(Color.FromRgb(166,78,54));
+        static readonly Brush hudInk=HudBrush(Color.FromRgb(20,20,19)),hudInactive=HudBrush(Color.FromRgb(120,118,110));
+        static readonly Brush hudRest=HudBrush(Color.FromRgb(105,125,90)),hudAway=HudBrush(Color.FromRgb(105,125,140)),hudFresh=HudBrush(Color.FromRgb(105,139,99));
+        static readonly Brush hudGraphite=HudBrush(Graphite),hudEmpty=HudBrush(Argb(210,232,230,220));
+        static readonly Brush hudMuted=HudBrush(Color.FromRgb(190,99,72)),hudPanel=HudBrush(Color.FromRgb(232,230,220));
+        static readonly Brush[] hudProgress={HudBrush(SittingColor(0)),HudBrush(SittingColor(.5)),HudBrush(SittingColor(.8))};
+        int hudLit=-1,hudBand=-1,hudSeconds=-1;
+        string hudTimeMode;
+        int tipSitSeconds=-1,tipLongestSeconds=-1,tipStands=-1;
+        double tipLastStand=double.NaN,tipStart=double.NaN;
+        string tipWhy,tipLife;
         readonly DispatcherTimer frameTimer = new DispatcherTimer(), bubbleTimer = new DispatcherTimer();
         readonly List<MediaPlayer> players = new List<MediaPlayer>();
         int scale = 4;
@@ -2806,22 +2818,23 @@ namespace BoneUp
             for (int i = 0; i < 20; i++) { cells[i] = new System.Windows.Shapes.Path { IsHitTestVisible = false }; hud.Children.Add(cells[i]); }
             timeText.FontFamily = new FontFamily("Consolas"); timeText.FontWeight = FontWeights.Bold; timeText.FontSize = 11;
             timeText.TextAlignment = TextAlignment.Center; timeText.Background = Brushes.Transparent; timeText.Cursor = Cursors.Hand;
+            timeText.ToolTip="连续久坐时长";
             timeText.MouseLeftButtonDown += (s, e) => { e.Handled = true; TogglePanel(ivlPanel); };
-            timeBox.Child = timeText; timeChip.Child = timeBox; timeChip.Background = new SolidColorBrush(Graphite); hud.Children.Add(timeChip);
+            timeBox.Child = timeText; timeChip.Child = timeBox; timeChip.Background = hudGraphite; hud.Children.Add(timeChip);
             // speaker: always visible, one click = mute / focus mode
             ArcBtnInit(focusBtn, 10); focusBtn.FontFamily = new FontFamily("Segoe UI Emoji, Segoe UI Symbol");
             focusBtn.ToolTip = "Volume / Focus";
             focusBtn.Click += delegate { TogglePanel(volPanel); };
             hud.Children.Add(focusBtn);
             ArcBtnInit(standBtn, 12); standBtn.FontFamily = new FontFamily("Consolas, Microsoft YaHei UI"); standBtn.FontWeight = FontWeights.Bold;
-            standBtn.Content = "UP"; standBtn.ToolTip = "STAND UP";
+            standBtn.Content = "UP"; standBtn.ToolTip = "单击归零并开始新一轮久坐计时";standBtn.Foreground=Brushes.White;
             standBtn.RenderTransformOrigin=new Point(.5,.5);standBtn.RenderTransform=upButtonScale;
             timeChip.RenderTransformOrigin=new Point(.5,.5);timeChip.RenderTransform=resetTimeScale;
             standBtn.Click += delegate {Sim.StandUp();lastHud=0;};
             hud.Children.Add(standBtn);
             // chart: the day / week / month summary, no tray menu needed
             ArcBtnInit(statsBtn, 10); statsBtn.FontFamily = new FontFamily("Segoe UI Emoji, Segoe UI Symbol");
-            statsBtn.Background = new SolidColorBrush(Graphite); statsBtn.Foreground = new SolidColorBrush(Color.FromRgb(20,20,19));
+            statsBtn.Background = hudGraphite; statsBtn.Foreground = hudInk;
             statsBtn.Content = "\U0001F4CA"; statsBtn.ToolTip = "Day / Week / Month";
             statsBtn.Click += delegate { app.OpenStats(); };
             hud.Children.Add(statsBtn);
@@ -3084,12 +3097,15 @@ namespace BoneUp
 
         void UpdateFocusBtn()
         {
-            focusBtn.Background = new SolidColorBrush(Sim.Focus ? Color.FromRgb(217, 119, 87) : Graphite);
-            focusBtn.Foreground = Sim.Focus?Brushes.White:new SolidColorBrush(Color.FromRgb(20,20,19));
-            focusBtn.Content = Sim.Focus ? "\U0001F507" : "\U0001F50A";
-            volMute.Background = Sim.Focus ? new SolidColorBrush(Color.FromRgb(190, 99, 72)) : new SolidColorBrush(Color.FromRgb(232, 230, 220));
-            volMute.Foreground = Sim.Focus?Brushes.White:new SolidColorBrush(Color.FromRgb(20,20,19));
-            if (Sim.Focus) bubble.Opacity = 0;
+            Brush foreground=Sim.Focus?Brushes.White:hudInk,background=Sim.Focus?hudOrange:hudGraphite;
+            if(focusBtn.Background!=background)focusBtn.Background=background;
+            if(focusBtn.Foreground!=foreground)focusBtn.Foreground=foreground;
+            string content=Sim.Focus?"\U0001F507":"\U0001F50A";
+            if(!object.Equals(focusBtn.Content,content))focusBtn.Content=content;
+            background=Sim.Focus?hudMuted:hudPanel;
+            if(volMute.Background!=background)volMute.Background=background;
+            if(volMute.Foreground!=foreground)volMute.Foreground=foreground;
+            if(Sim.Focus && bubble.Opacity!=0)bubble.Opacity=0;
         }
         public void SetFocus(bool on) { Sim.Focus = on; UpdateFocusBtn(); }
 
@@ -3310,41 +3326,51 @@ namespace BoneUp
             parkedFrame=Sim.OffscreenIdle && !HandoverRunning && !upFeedbackVisible && now-Sim.RefreshAt>=1100;
             int delay=parkedFrame?500:HandoverRunning?16:Sim.FrameDelay;if(frameTimer.Interval.TotalMilliseconds!=delay)frameTimer.Interval=TimeSpan.FromMilliseconds(delay);
             if(!parkedFrame && now-lastHud<250)return;lastHud=now;
+            UpdateHud(now);
+        }
+        void UpdateHud(double now)
+        {
             // honest sitting clock: bar fills toward one interval (green -> red); past it, red + still counting
             double sit = Sim.SitMs(now), frac = Math.Min(1, sit / Sim.HourMs);
             bool over = sit >= Sim.HourMs;
-            Color col = SittingColor(frac);
+            int band=frac<.5?0:frac<.8?1:2;
             int lit = Math.Max(sit > 0 ? 1 : 0, (int)Math.Ceiling(frac * 20));
-            for (int i = 0; i < 20; i++) cells[i].Fill = new SolidColorBrush(i < lit ? col : Argb(210, 232, 230, 220));
-            if (!Sim.Active) { timeText.Text = Sim.Scene == "lunch" ? "LUNCH" : Sim.Scene == "nap" ? "ZZZ" : "OFF"; timeText.Foreground = new SolidColorBrush(Color.FromRgb(120, 118, 110)); }
-            else if(Sim.Resting) {timeText.Text="00:00";timeText.Foreground=new SolidColorBrush(Color.FromRgb(105,125,90));}
-            else if (Sim.Away) { timeText.Text = "AWAY"; timeText.Foreground = new SolidColorBrush(Color.FromRgb(105, 125, 140)); }
-            else if (now < Sim.RestUntil) { timeText.Text = "00:00"; timeText.Foreground = new SolidColorBrush(Color.FromRgb(105, 125, 140)); }
-            else { timeText.Text = CatSim.Fmt(sit); timeText.Foreground = new SolidColorBrush(over?Color.FromRgb(166,78,54):Color.FromRgb(20,20,19)); }
+            if(lit!=hudLit || band!=hudBand) {
+                for(int i=0;i<20;i++){Brush fill=i<lit?hudProgress[band]:hudEmpty;if(cells[i].Fill!=fill)cells[i].Fill=fill;}
+                hudLit=lit;hudBand=band;
+            }
+            string fixedTime=null;Brush timeInk;
+            if(!Sim.Active){fixedTime=Sim.Scene=="lunch"?"LUNCH":Sim.Scene=="nap"?"ZZZ":"OFF";timeInk=hudInactive;}
+            else if(Sim.Resting){fixedTime="00:00";timeInk=hudRest;}
+            else if(Sim.Away){fixedTime="AWAY";timeInk=hudAway;}
+            else if(now<Sim.RestUntil){fixedTime="00:00";timeInk=hudAway;}
+            else timeInk=over?hudWarning:hudInk;
+            int seconds=(int)Math.Max(0,Math.Round(sit/1000));
+            if(fixedTime!=null){if(timeText.Text!=fixedTime)timeText.Text=fixedTime;}
+            else if(hudTimeMode!=null || hudSeconds!=seconds){string text=CatSim.Fmt(sit);if(timeText.Text!=text)timeText.Text=text;}
+            hudTimeMode=fixedTime;hudSeconds=seconds;
+            bool fresh=now-Sim.RefreshAt<1100;
+            if(fresh)timeInk=hudFresh;
+            if(timeText.Foreground!=timeInk)timeText.Foreground=timeInk;
             if (Math.Floor(now / 1000) != lastStats)
             {
                 lastStats = Math.Floor(now / 1000);
-                string ls = Sim.LastStand > 0 ? "上次站起来 " + new DateTime(1970, 1, 1, 0, 0, 0, DateTimeKind.Utc).AddMilliseconds(Sim.LastStand).ToLocalTime().ToString("HH:mm") : "今天还没站起来过";
-                string from = new DateTime(1970, 1, 1, 0, 0, 0, DateTimeKind.Utc).AddMilliseconds(Math.Max(Sim.SitStart, Sim.RestUntil)).ToLocalTime().ToString("HH:mm");
-                string why = CatSim.WhyText.ContainsKey(Sim.SitWhy) ? CatSim.WhyText[Sim.SitWhy] : "";
-                hud.ToolTip = Sim.LifeLabel+"\n已连续坐了 " + CatSim.Fmt(sit) + "（从 " + from + " 算起 · " + why + "）\n" + ls + " · 今天最长连坐 " + CatSim.Fmt(Math.Max(Sim.Longest, sit)) + " · 站起来 " + Sim.Stands + " 次";
+                double longest=Math.Max(Sim.Longest,sit),start=Math.Max(Sim.SitStart,Sim.RestUntil);
+                int longestSeconds=(int)Math.Max(0,Math.Round(longest/1000));string life=Sim.LifeLabel;
+                if(tipSitSeconds!=seconds || tipLongestSeconds!=longestSeconds || tipStands!=Sim.Stands || tipLastStand!=Sim.LastStand || tipStart!=start || tipWhy!=Sim.SitWhy || tipLife!=life) {
+                    string ls = Sim.LastStand > 0 ? "上次站起来 " + new DateTime(1970, 1, 1, 0, 0, 0, DateTimeKind.Utc).AddMilliseconds(Sim.LastStand).ToLocalTime().ToString("HH:mm") : "今天还没站起来过";
+                    string from = new DateTime(1970, 1, 1, 0, 0, 0, DateTimeKind.Utc).AddMilliseconds(start).ToLocalTime().ToString("HH:mm");
+                    string why = CatSim.WhyText.ContainsKey(Sim.SitWhy) ? CatSim.WhyText[Sim.SitWhy] : "";
+                    string text=life+"\n已连续坐了 " + CatSim.Fmt(sit) + "（从 " + from + " 算起 · " + why + "）\n" + ls + " · 今天最长连坐 " + CatSim.Fmt(longest) + " · 站起来 " + Sim.Stands + " 次";
+                    if(!object.Equals(hud.ToolTip,text))hud.ToolTip=text;
+                    tipSitSeconds=seconds;tipLongestSeconds=longestSeconds;tipStands=Sim.Stands;tipLastStand=Sim.LastStand;tipStart=start;tipWhy=Sim.SitWhy;tipLife=life;
+                }
             }
-
-            standBtn.Opacity = Sim.Active ? 1 : .4;
-            timeText.ToolTip="连续久坐时长";
-            standBtn.ToolTip="单击归零并开始新一轮久坐计时";
-            if (Sim.Level >= 1)
-            {
-                standBtn.Content = "UP";
-                bool on = Math.Floor(now / 500) % 2 == 0;
-                standBtn.Background = new SolidColorBrush(on ? Color.FromRgb(217, 119, 87) : Color.FromRgb(166, 78, 54)); standBtn.Foreground = Brushes.White;
-            }
-            else
-            {
-                standBtn.Content = now-Sim.RefreshAt<1100?"✓ UP":"UP";
-                standBtn.Background = new SolidColorBrush(Color.FromRgb(217, 119, 87)); standBtn.Foreground = Brushes.White;
-            }
-            if(now-Sim.RefreshAt<1100)timeText.Foreground=new SolidColorBrush(Color.FromRgb(105,139,99));
+            double opacity=Sim.Active?1:.4;if(standBtn.Opacity!=opacity)standBtn.Opacity=opacity;
+            string content=Sim.Level<1 && fresh?"✓ UP":"UP";
+            if(!object.Equals(standBtn.Content,content))standBtn.Content=content;
+            Brush background=Sim.Level>=1 && Math.Floor(now/500)%2!=0?hudWarning:hudOrange;
+            if(standBtn.Background!=background)standBtn.Background=background;
         }
     }
 }

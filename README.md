@@ -6,6 +6,14 @@
 
 [直接下载 ZIP](https://github.com/tb20171017-bit/BoneUp-fork/releases/latest/download/BoneUp-fork-Windows.zip) · [版本说明与校验文件](https://github.com/tb20171017-bit/BoneUp-fork/releases/latest)
 
+## v1.2.6 · 进度条与按钮按需更新
+
+- **进度条只更新变化部分**：亮起格数或绿、黄、红档位变化时才更新，新增一格只改动对应格子。
+- **按钮与计时减少重复刷新**：复用固定画刷，计时文字、按钮文字、颜色和透明度只在显示内容变化时更新；悬停提示也复用未变化的内容。
+- **反馈与动画保持原样**：保留 UP 勾选提示、回弹和颜色反馈、久坐超时闪烁，以及敲键、走路和换班的原有节奏。
+
+已验证连续 1000 次无变化检查不触发重复控件属性更新，九种界面状态与优化前逐像素一致；连续输入、长按回弹、上下班、换班和 UP 反馈检查通过。本次优化减少重复更新与临时对象，实际 CPU 和内存收益会随运行状态而变化。
+
 ## v1.2.5 · 减少后台刷新，键盘绘制更轻量
 
 - **离场后减少刷新**：猫咪完全下班离场、没有待播放动作或特效时，检查频率从每秒约 12.5 次降为 2 次，停止重复绘制静止画面；继续保留置顶检查和输入事件清理。
@@ -136,7 +144,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\src\pack.ps1
 
 兼容系统编译器的 C# 5 语法；没有 NuGet 依赖。贡献流程见 [CONTRIBUTING.md](CONTRIBUTING.md)。
 
-维护者生成预编译运行包：`powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\release.ps1 -Version 1.2.5`。输出 `dist/BoneUp-fork-Windows.zip` 和 `dist/SHA256SUMS.txt`，用于 GitHub Release。
+维护者生成预编译运行包：`powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\release.ps1 -Version 1.2.6`。输出 `dist/BoneUp-fork-Windows.zip` 和 `dist/SHA256SUMS.txt`，用于 GitHub Release。
 
 ## 致谢与许可
 
