@@ -2325,7 +2325,11 @@ namespace BoneUp
 
     public class FluidPetView : FrameworkElement
     {
-        public CatSim Sim; public BitmapSource Sprite; public double Unit=1; public bool Arms,HideDesk;
+        public CatSim Sim; public BitmapSource Sprite; public double Unit=1; public bool Arms,HideDesk,HidePaws;
+        public bool HandoverActor,FacingRight=true;
+        public double SidePose,ArchPose,WalkPhase,WalkWeight,TalkPose;
+        public Point? LookOverride;
+        Pen handoverNearLeg,handoverFarLeg;
         static Brush Ink(string c) {var b=new SolidColorBrush((Color)ColorConverter.ConvertFromString(c));b.Freeze();return b;}
         static Brush Fade(string top,string bottom) {var b=new LinearGradientBrush((Color)ColorConverter.ConvertFromString(top),(Color)ColorConverter.ConvertFromString(bottom),90);b.Freeze();return b;}
         static Brush Glow(Color center,Color edge,Point origin) {
@@ -2370,6 +2374,7 @@ namespace BoneUp
             pointMask=Glow(ColorOf(def.furS),Color.FromArgb(0,100,82,66),new Point(.5,.5));
             var mc=(Color)ColorConverter.ConvertFromString(def.muzzle);mc.A=90;softMuzzle=Glow(mc,Color.FromArgb(0,mc.R,mc.G,mc.B),new Point(.5,.5));
             paw=Ink(def.pattern=="point"?def.furS:def.paw);arm=Fade(def.fur,def.pattern=="point"?def.furS:def.paw);
+            handoverNearLeg=Line(fur,3.1);handoverFarLeg=Line(shade,2.7);
             outline=Line(Ink("#6051463f"),.16);detail=Line(Ink("#b051463f"),.18);stripePen=Line(shade,.7);keyMark=Line(ink,.12);tailPen=Line(shade,1.8);
             Color root=(Color)ColorConverter.ConvertFromString(def.fur), chest=(Color)ColorConverter.ConvertFromString(def.belly), tip=(Color)ColorConverter.ConvertFromString(def.pattern=="point"?def.furS:def.paw);
             root=Color.FromRgb((byte)((root.R+chest.R)/2),(byte)((root.G+chest.G)/2),(byte)((root.B+chest.B)/2));
@@ -2382,11 +2387,12 @@ namespace BoneUp
         }
         protected override void OnRender(DrawingContext dc) {
             if(Sim==null)return;Palette();dc.PushTransform(new ScaleTransform(Unit,Unit));
+            if(HandoverActor){DrawHandover(dc,CatSim.Now());dc.Pop();return;}
             if(Arms) {
                 dc.PushTransform(new TranslateTransform(-Sim.VisualCamera,0));
                 if(!HideDesk && Sim.VisualCamera<56)Desk(dc);
                 dc.Pop();
-                if(Sim.VisualMode=="seat") {
+                if(Sim.VisualMode=="seat" && !HidePaws) {
                     dc.PushTransform(new TranslateTransform(-Sim.VisualCamera,0));
                     Pose p=Sim.VisualPose;
                     Arm(dc,false,Sim.SmoothInput?Sim.SmoothLeft:new Point(p.plx,p.ply));
@@ -2416,6 +2422,63 @@ namespace BoneUp
         void Curve(StreamGeometryContext g,double x1,double y1,double x2,double y2,double x3,double y3) {
             g.BezierTo(Sim.BodyPoint(x1,y1),Sim.BodyPoint(x2,y2),Sim.BodyPoint(x3,y3),true,false);
         }
+        Point HandoverPoint(double x,double y,double px,double py) {
+            Point seated=Sim.BodyPoint(x,y);
+            if(!FacingRight)px=54.8-px;
+            return new Point(seated.X+(px-seated.X)*SidePose,seated.Y+(py-seated.Y)*SidePose);
+        }
+        void HandoverCurve(StreamGeometryContext g,double x1,double y1,double x2,double y2,double x3,double y3,
+            double px1,double py1,double px2,double py2,double px3,double py3) {
+            g.BezierTo(HandoverPoint(x1,y1,px1,py1),HandoverPoint(x2,y2,px2,py2),HandoverPoint(x3,y3,px3,py3),true,false);
+        }
+        void HandoverLeg(DrawingContext dc,bool front,bool far) {
+            double phase=WalkPhase+(front?0:Math.PI)+(far?Math.PI:0);
+            double stride=Math.Sin(phase)*1.9*WalkWeight*SidePose;
+            double lift=Math.Max(0,Math.Cos(phase))*1.5*WalkWeight*SidePose;
+            double px=front?32.3:17.7,offset=far?1.1:0;
+            bool seatedRight=front==FacingRight;
+            Point root=HandoverPoint(seatedRight?31.5:23.3,29,px,28.5-ArchPose);
+            Point foot=HandoverPoint(seatedRight?32.3:22.5,40,px+stride+offset,40-lift);
+            var g=new StreamGeometry();using(var c=g.Open()) {
+                c.BeginFigure(root,false,false);
+                c.BezierTo(new Point(root.X,root.Y+3.8),new Point(foot.X+(front?-1:1)*SidePose,foot.Y-3.4),foot,true,false);
+            }
+            dc.PushOpacity(far?SidePose*.7:1);dc.DrawGeometry(null,far?handoverFarLeg:handoverNearLeg,g);dc.DrawEllipse(paw,null,foot,1.8,1.05);dc.Pop();
+        }
+        void DrawHandover(DrawingContext dc,double now) {
+            double bounce=-Math.Abs(Math.Sin(WalkPhase))*WalkWeight*.45;
+            dc.PushTransform(new TranslateTransform(0,bounce));
+            var tail=new StreamGeometry();using(var g=tail.Open()) {
+                g.BeginFigure(HandoverPoint(34,37.8,16,29),false,false);
+                g.BezierTo(HandoverPoint(40,39,10,30-ArchPose*7),HandoverPoint(39,32,11,19-ArchPose*4),
+                    HandoverPoint(43,33,7.5+Math.Sin(WalkPhase*.45)*WalkWeight*.6,21-ArchPose*6),true,false);
+            }dc.DrawGeometry(null,tailPen,tail);
+            HandoverLeg(dc,false,true);HandoverLeg(dc,true,true);
+            var body=new StreamGeometry();using(var g=body.Open()) {
+                g.BeginFigure(HandoverPoint(22,23.4,32.5,22.8),true,true);
+                HandoverCurve(g,20.8,28,17.5,31.8,18,35.8,29,17-ArchPose*3.5,21,17-ArchPose*4,17.2,22);
+                HandoverCurve(g,18.3,39.6,22.7,41,27.5,41,14.4,25,14.6,31,18,33.3);
+                HandoverCurve(g,32.5,41,36.5,39.7,36.6,35.8,23,35,29,34,32.4,31);
+                HandoverCurve(g,36.9,31.8,33.8,28,33,23.4,35,28,35.5,25,32.5,22.8);
+            }
+            dc.DrawGeometry(fur,outline,body);dc.PushClip(body);
+            Point belly=HandoverPoint(27.4,34.7,25.7,31);
+            dc.DrawEllipse(cream,null,belly,5.4+SidePose*1.4,5.2-SidePose*2);
+            if(def.pattern=="cow"||def.pattern=="calico")dc.DrawEllipse(shade,null,HandoverPoint(21.2,34.8,18.5,26),1.5+SidePose,2.5);
+            dc.Pop();HandoverLeg(dc,false,false);HandoverLeg(dc,true,false);
+            double direction=FacingRight?1:-1;
+            Point neck=Sim.BodyPoint(27.4,24);
+            dc.PushTransform(new TranslateTransform((neck.X-27.4+Math.Max(-.18,Math.Min(.18,Sim.NodX)))*(1-SidePose)+direction*7.1*SidePose,
+                (neck.Y-24+.8+Math.Max(-.25,Math.Min(1.1,Sim.NodY+Sim.VisualPose.headBob)))*(1-SidePose)+SidePose*(1.3+ArchPose*1.2)+TalkPose*.23));
+            dc.PushTransform(new ScaleTransform(1-.23*SidePose,1-.10*SidePose,27.4,20));
+            dc.PushTransform(new RotateTransform(direction*(ArchPose*4+Math.Sin(WalkPhase)*WalkWeight*1.3),27.4,24));
+            Face(dc,now);dc.Pop();dc.Pop();dc.Pop();
+            if(SidePose<1) {
+                dc.PushOpacity(1-SidePose);
+                Arm(dc,false,Sim.SmoothLeft);Arm(dc,true,Sim.SmoothRight);dc.Pop();
+            }
+            dc.Pop();
+        }
         Geometry BodyShape() {
             var shape=new StreamGeometry();using(var g=shape.Open()) {
                 g.BeginFigure(Sim.BodyPoint(22,23.4),true,true);
@@ -2435,7 +2498,7 @@ namespace BoneUp
         }
         void Face(DrawingContext dc,double now) {
             Pose p=Sim.VisualPose;
-            double elapsed=Math.Min(.08,Math.Max(.001,(now-eyeTime)/1000));Point desiredLook=Sim.EyeTarget;
+            double elapsed=Math.Min(.08,Math.Max(.001,(now-eyeTime)/1000));Point desiredLook=LookOverride??Sim.EyeTarget;
             double turnBlend=1-Math.Exp(-elapsed/.22);turnX+=(desiredLook.X-turnX)*turnBlend;turnY+=(desiredLook.Y-turnY)*turnBlend;
             // The silhouette is rigid and turns about the neck; only subtle feature foreshortening remains.
             dc.PushTransform(new RotateTransform(turnX*1.1,27.4,25));
@@ -2456,7 +2519,7 @@ namespace BoneUp
             dc.PushTransform(new TranslateTransform(turnX*.1,turnY*.12));
             dc.DrawEllipse(softMuzzle,null,new Point(27.4+turnX*.22,22.1+turnY*.1),3-Math.Abs(turnX)*.08,1.8);
             double dt=Math.Min(.08,Math.Max(.001,(now-eyeTime)/1000));eyeTime=now;
-            Point target=Sim.EyeTarget;double follow=1-Math.Exp(-dt/.16);
+            Point target=LookOverride??Sim.EyeTarget;double follow=1-Math.Exp(-dt/.16);
             gazeX+=(target.X-gazeX)*follow;gazeY+=(target.Y-gazeY)*follow;
             double phase=now%(5700+Sim.LifeCalm*1200+Sim.RestEase*1800);
             double blink=phase<240?Math.Pow(Math.Sin(Math.PI*phase/240),2):0;
@@ -2487,7 +2550,7 @@ namespace BoneUp
             dc.PushTransform(new TranslateTransform(turnX*.25,turnY*.1));
             dc.PushTransform(new ScaleTransform(.8,.8,27.4,21.8));
             dc.DrawGeometry(pink,null,noseShape);
-            if(p.jaw>0) {dc.DrawEllipse(black,null,new Point(27.4,23),1.1,1.45);dc.DrawEllipse(pink,null,new Point(27.4,23.7),.65,.35);}
+            if(p.jaw>0) {double opening=HandoverActor?Math.Max(.15,TalkPose):1;dc.DrawEllipse(black,null,new Point(27.4,23),1.1,1.45*opening);dc.DrawEllipse(pink,null,new Point(27.4,23+.7*opening),.65,.35*opening);}
             else dc.DrawGeometry(null,eyelid,mouthShape);
             if(p.lick)dc.DrawEllipse(pink,null,new Point(26.7,23.1),.42,.65);dc.Pop();dc.Pop();
             for(int i=0;i<2;i++){dc.DrawLine(detail,new Point(20.2,21.5+i),new Point(16.7+farLeft*.3,21+i*1.8));dc.DrawLine(detail,new Point(34.7,21.5+i),new Point(38-farRight*.3,21+i*1.8));}
@@ -2572,6 +2635,13 @@ namespace BoneUp
         readonly byte[] buf = new byte[Layer.W * Layer.H * 4];
         readonly Image roomImg = new Image(), bodyImg = new Image(), frontImg = new Image();
         readonly FluidPetView fluidBody=new FluidPetView(), fluidArms=new FluidPetView { Arms=true };
+        FluidPetView departingCat,incomingCat;
+        string handoverTarget,pendingBreed;
+        double handoverStarted;
+        int handoverCues;
+        readonly Border handoverCaption=new Border {CornerRadius=new CornerRadius(9),Padding=new Thickness(9,6,9,6),IsHitTestVisible=false,Visibility=Visibility.Collapsed};
+        readonly TextBlock handoverWords=new TextBlock {FontSize=12,TextWrapping=TextWrapping.Wrap,TextAlignment=TextAlignment.Center};
+        public bool HandoverRunning {get{return incomingCat!=null;}}
         // the glass ball, and what's inside it
 
         readonly Grid ball = new Grid();
@@ -2716,7 +2786,91 @@ namespace BoneUp
             };
 
             IsVisibleChanged += delegate {nextTopmostCheck=0;};
-            Closed += delegate {petHandle=IntPtr.Zero;input.Dispose();frameTimer.Stop();};
+            Closed += delegate {EndHandover(false);petHandle=IntPtr.Zero;input.Dispose();frameTimer.Stop();};
+        }
+
+        static double HandoverEase(double t){t=Math.Max(0,Math.Min(1,t));return t*t*t*(10+t*(-15+6*t));}
+        bool CanHandover {get{return Sim.Active && !Sim.Previewing && Sim.VisualMode=="seat" && Math.Abs(Sim.VisualCamera)<.01 && (Sim.Scene=="work"||Sim.Scene=="overtime");}}
+        public void ChangeBreed(string breed)
+        {
+            if(!CatDef.All.ContainsKey(breed))breed="maine";
+            if(HandoverRunning){pendingBreed=breed==handoverTarget?null:breed;return;}
+            if(breed==Sim.Gender)return;
+            if(!CanHandover){Sim.Gender=breed;return;}
+            handoverTarget=breed;handoverStarted=CatSim.Now();handoverCues=0;
+            departingCat=NewHandoverActor(Sim.Gender);departingCat.FacingRight=false;
+            incomingCat=NewHandoverActor(breed);
+            int index=plate.Children.IndexOf(fluidArms);plate.Children.Insert(index,departingCat);plate.Children.Insert(index+1,incomingCat);
+            fluidBody.Opacity=0;fluidArms.HidePaws=true;
+            UpdateHandover(handoverStarted);
+            frameTimer.Interval=TimeSpan.FromMilliseconds(16);
+        }
+        FluidPetView NewHandoverActor(string breed)
+        {
+            var sim=new CatSim {Gender=breed,Active=true,InputSync=false};sim.InitScene("work");
+            return new FluidPetView {Sim=sim,HandoverActor=true,Unit=unit,Width=plate.Width,Height=plate.Height,IsHitTestVisible=false,RenderTransform=new MatrixTransform()};
+        }
+        void CopyHandoverMotion(FluidPetView actor,double side,double arch,double walk,double phase,bool talking)
+        {
+            CatSim s=actor.Sim;
+            s.Breath=Sim.Breath;s.ShoulderX=Sim.ShoulderX;s.ShoulderY=Sim.ShoulderY;s.BodyLean=Sim.BodyLean;
+            s.SwayX=Sim.SwayX;s.SwayY=Sim.SwayY;s.NodX=Sim.NodX;s.NodY=Sim.NodY;
+            s.SmoothLeft=Sim.SmoothLeft;s.SmoothRight=Sim.SmoothRight;
+            s.LeftEar=Sim.LeftEar*(1-side)-arch*11;s.RightEar=Sim.RightEar*(1-side)+arch*11;
+            actor.SidePose=side;actor.ArchPose=arch;actor.WalkWeight=walk;actor.WalkPhase=phase;
+            actor.TalkPose=talking?Math.Pow(Math.Sin(phase*1.8),2):0;s.VisualPose.jaw=actor.TalkPose>.08?1:0;
+            actor.LookOverride=new Point((actor.FacingRight?1:-1)*side*.85+Sim.EyeTarget.X*(1-side),Sim.EyeTarget.Y*(1-side));
+        }
+        void PlaceHandoverActor(FluidPetView actor,double center,double scale)
+        {
+            actor.Unit=unit;actor.Width=plate.Width;actor.Height=plate.Height;
+            ((MatrixTransform)actor.RenderTransform).Matrix=new Matrix(scale,0,0,scale,(center-27.4*scale)*unit,40*(1-scale)*unit);
+            actor.InvalidateVisual();
+        }
+        void UpdateHandover(double now)
+        {
+            if(!HandoverRunning)return;
+            if(!CanHandover){EndHandover(false);return;}
+            double t=Math.Max(0,(now-handoverStarted)/1000);
+            if(t>=6.25){EndHandover(true);return;}
+            double aside=HandoverEase(t/.95),arrive=HandoverEase(t/1.5);
+            double arch=HandoverEase((t-1.35)/.4)*(1-HandoverEase((t-3.65)/.4));
+            double leave=HandoverEase((t-4.0)/1.6),approach=HandoverEase((t-4.25)/1.45),sit=HandoverEase((t-5.25)/.8);
+            double oldSide=t<3.65?HandoverEase((t-.15)/.75):t<3.9?1-HandoverEase((t-3.65)/.25):HandoverEase((t-3.9)/.35);
+            departingCat.FacingRight=t>=3.9;
+            double oldWalk=t<1.1?Math.Sin(Math.PI*Math.Min(1,t/1.1)):t>=4?Math.Sin(Math.PI*Math.Min(1,(t-4)/1.6)):0;
+            double newWalk=t<1.5?Math.Sin(Math.PI*t/1.5):t>=4.25?Math.Sin(Math.PI*Math.Min(1,(t-4.25)/1.45)):0;
+            bool newTalk=t>=1.9&&t<2.7,oldTalk=t>=2.95&&t<3.75;
+            CopyHandoverMotion(departingCat,oldSide,arch,oldWalk,t*11,oldTalk);
+            CopyHandoverMotion(incomingCat,1-sit,arch,newWalk,t*11+.6,newTalk);
+            PlaceHandoverActor(departingCat,27.4+13.1*aside+35*leave,1-.18*aside);
+            PlaceHandoverActor(incomingCat,-17+31.5*arrive+12.9*approach,.82+.18*HandoverEase((t-5.05)/1.0));
+            departingCat.Opacity=1-HandoverEase((t-5.1)/.4);
+            double join=HandoverEase((t-6.0)/.25);
+            incomingCat.Opacity=1-join;
+            if(t>=6){Sim.Gender=handoverTarget;fluidBody.Opacity=join;fluidArms.HidePaws=false;}
+            if(newTalk||oldTalk) {
+                handoverWords.Text=newTalk?"喵！你又霸占键盘！":"哈！你敲得还没我快！";
+                handoverCaption.Visibility=Sim.Focus?Visibility.Collapsed:Visibility.Visible;
+                handoverCaption.Width=Math.Min(180,plate.Width*.55);
+                Canvas.SetLeft(handoverCaption,Math.Max(0,Math.Min(plate.Width-handoverCaption.Width,(newTalk?14.5:40.5)*unit-handoverCaption.Width/2)));
+                Canvas.SetTop(handoverCaption,-32);
+                double age=newTalk?t-1.9:t-2.95,duration=.8;
+                handoverCaption.Opacity=HandoverEase(age/.12)*(1-HandoverEase((age-duration+.15)/.15));
+            } else handoverCaption.Visibility=Visibility.Collapsed;
+            if(t>=1.9 && (handoverCues&1)==0){handoverCues|=1;if(newTalk&&!Sim.Focus)Sim.Sound("voice_meow");}
+            if(t>=2.95 && (handoverCues&2)==0){handoverCues|=2;if(oldTalk&&!Sim.Focus)Sim.Sound("act_hiss");}
+        }
+        void EndHandover(bool playPending)
+        {
+            if(!HandoverRunning)return;
+            string next=pendingBreed;
+            Sim.Gender=playPending?handoverTarget:pendingBreed??handoverTarget;
+            plate.Children.Remove(departingCat);plate.Children.Remove(incomingCat);
+            departingCat=null;incomingCat=null;handoverTarget=null;pendingBreed=null;
+            handoverCaption.Visibility=Visibility.Collapsed;fluidBody.Opacity=1;fluidArms.HidePaws=false;
+            fluidBody.InvalidateVisual();fluidArms.InvalidateVisual();
+            if(playPending && next!=null && next!=Sim.Gender)ChangeBreed(next);
         }
 
         void MaintainTopmost(double now)
@@ -2821,6 +2975,9 @@ namespace BoneUp
             frontImg.Visibility=Visibility.Collapsed;
             plate.Children.Add(roomImg);plate.Children.Add(fluidBody);plate.Children.Add(frontImg);plate.Children.Add(fluidArms);
             keyCaps.Sim=Sim;plate.Children.Add(keyCaps);
+            handoverCaption.Background=new SolidColorBrush(Color.FromRgb(250,249,245));
+            handoverCaption.BorderBrush=new SolidColorBrush(Color.FromRgb(217,119,87));handoverCaption.BorderThickness=new Thickness(1);
+            handoverWords.Foreground=new SolidColorBrush(Color.FromRgb(81,70,63));handoverCaption.Child=handoverWords;plate.Children.Add(handoverCaption);
             ball.Children.Add(plate);ball.Background=Brushes.Transparent;
             ball.MouseLeftButtonDown+=OnDown;ball.MouseMove+=OnMove;ball.MouseLeftButtonUp+=OnUp;
             ball.LostMouseCapture+=delegate { EndDrag(); };
@@ -3042,6 +3199,7 @@ namespace BoneUp
             try { Sim.Frame(); } catch (Exception) { Sim.Recover(); }
             keyCaps.InvalidateVisual();
             double nowF = CatSim.Now();
+            UpdateHandover(nowF);
             RenderUpFeedback(nowF);
             MaintainTopmost(nowF);
             if (nowF < Sim.FxShakeUntil) colPanel.RenderTransform = new TranslateTransform(Math.Round((rnd2.NextDouble() - .5) * 4 * Sim.FxShakeAmp), Math.Round((rnd2.NextDouble() - .5) * 4 * Sim.FxShakeAmp));
@@ -3053,7 +3211,7 @@ namespace BoneUp
             // Pet and desk are resolution-independent vector drawings; no bitmap uploads.
             fluidBody.InvalidateVisual();fluidArms.InvalidateVisual();
             double now = CatSim.Now();
-            int delay=Sim.FrameDelay;if(frameTimer.Interval.TotalMilliseconds!=delay)frameTimer.Interval=TimeSpan.FromMilliseconds(delay);
+            int delay=HandoverRunning?16:Sim.FrameDelay;if(frameTimer.Interval.TotalMilliseconds!=delay)frameTimer.Interval=TimeSpan.FromMilliseconds(delay);
             if(now-lastHud<250)return;lastHud=now;
             // honest sitting clock: bar fills toward one interval (green -> red); past it, red + still counting
             double sit = Sim.SitMs(now), frac = Math.Min(1, sit / Sim.HourMs);

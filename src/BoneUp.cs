@@ -24,9 +24,9 @@ using Microsoft.Win32;
 using Drawing = System.Drawing;
 using WinForms = System.Windows.Forms;
 
-[assembly: System.Reflection.AssemblyVersion("1.2.1.0")]
-[assembly: System.Reflection.AssemblyFileVersion("1.2.1.0")]
-[assembly: System.Reflection.AssemblyInformationalVersion("1.2.1")]
+[assembly: System.Reflection.AssemblyVersion("1.2.2.0")]
+[assembly: System.Reflection.AssemblyFileVersion("1.2.2.0")]
+[assembly: System.Reflection.AssemblyInformationalVersion("1.2.2")]
 
 namespace BoneUp
 {
@@ -2298,11 +2298,11 @@ float4 main(float2 uv : TEXCOORD) : COLOR
             if(!c.CatEnabled)HideCat();
             else if(cat==null)ShowCat();
             else {
-                cat.Sim.Gender=CatDef.All.ContainsKey(c.CatBreed)?c.CatBreed:"maine";
                 cat.SetFocus(c.CatFocus);
                 if(previous.CatScale!=c.CatScale)cat.SetScale(c.CatScale);
                 if(previous.InputSync!=c.InputSync)cat.SetInputSync(c.InputSync);
                 if(previous.ShowKeyNames!=c.ShowKeyNames)cat.Sim.FloatingKeys.Clear();
+                cat.ChangeBreed(CatDef.All.ContainsKey(c.CatBreed)?c.CatBreed:"maine");
             }
             catBlockSeen = "__init__"; catHourMs = 0;
             Store.SaveConfig(c);
