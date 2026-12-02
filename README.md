@@ -6,11 +6,15 @@
 
 [直接下载 ZIP](https://github.com/tb20171017-bit/BoneUp-fork/releases/latest/download/BoneUp-fork-Windows.zip) · [版本说明与校验文件](https://github.com/tb20171017-bit/BoneUp-fork/releases/latest)
 
-## v1.2.2 · 猫咪换班
+## v1.2.3 · 更自然的猫咪换班
 
 在设置里选择毛色时立即预览，**保存新毛色后**，桌面上的猫咪才开始换班：新猫走近 → 两只猫弓背、猫叫拌嘴 → 老猫离开 → 新猫坐下接过键盘。
 
-<img src="docs/images/handover.gif" alt="暹罗猫与橘子猫弓背拌嘴，随后交接键盘" width="360">
+- 四只脚独立交替迈步，步伐跟随移动距离，落地时不再跟着身体上下飘。
+- 身体和头轻轻起伏，尾巴稍慢半拍跟随；弓背经过收身、拱起和放松，两只猫的反应略微错开。
+- 保留原有敲键速度和动作衔接；长按只冒出一次按键，猫爪按住键帽，松开后回弹。
+
+<img src="docs/images/handover.gif" alt="v1.2.3 四脚交替迈步、身体与尾巴轻晃、自然弓背后交接键盘" width="360">
 
 *使用本版实际绘制逻辑生成的换班演示；GIF 不含声音。换班期间计时和按键处理继续运行，静音或专注模式下不发声；连续保存不同毛色时只排队保留最后一次选择。*
 
@@ -116,7 +120,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\src\pack.ps1
 
 兼容系统编译器的 C# 5 语法；没有 NuGet 依赖。贡献流程见 [CONTRIBUTING.md](CONTRIBUTING.md)。
 
-维护者生成预编译运行包：`powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\release.ps1 -Version 1.2.0`。输出 `dist/BoneUp-fork-Windows.zip` 和 `dist/SHA256SUMS.txt`，用于 GitHub Release。
+维护者生成预编译运行包：`powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\release.ps1 -Version 1.2.3`。输出 `dist/BoneUp-fork-Windows.zip` 和 `dist/SHA256SUMS.txt`，用于 GitHub Release。
 
 ## 致谢与许可
 

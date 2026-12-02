@@ -2327,7 +2327,7 @@ namespace BoneUp
     {
         public CatSim Sim; public BitmapSource Sprite; public double Unit=1; public bool Arms,HideDesk,HidePaws;
         public bool HandoverActor,FacingRight=true;
-        public double SidePose,ArchPose,WalkPhase,WalkWeight,TalkPose;
+        public double SidePose,ArchPose,ArchGather,TailArch,WalkPhase,WalkWeight,TalkPose;
         public Point? LookOverride;
         Pen handoverNearLeg,handoverFarLeg;
         static Brush Ink(string c) {var b=new SolidColorBrush((Color)ColorConverter.ConvertFromString(c));b.Freeze();return b;}
@@ -2422,8 +2422,15 @@ namespace BoneUp
         void Curve(StreamGeometryContext g,double x1,double y1,double x2,double y2,double x3,double y3) {
             g.BezierTo(Sim.BodyPoint(x1,y1),Sim.BodyPoint(x2,y2),Sim.BodyPoint(x3,y3),true,false);
         }
-        Point HandoverPoint(double x,double y,double px,double py) {
+        Point HandoverPoint(double x,double y,double px,double py) {return HandoverPoint(x,y,px,py,false);}
+        Point HandoverPoint(double x,double y,double px,double py,bool grounded) {
             Point seated=Sim.BodyPoint(x,y);
+            if(!grounded) {
+                // Weight the spine and shoulders; planted paws never inherit the body's sway.
+                double weight=Math.Max(0,Math.Min(1,(40-py)/17));
+                py+=weight*(ArchGather*.65+WalkWeight*(Math.Cos(WalkPhase*2-.35)*.25+Math.Sin(WalkPhase-.3)*(px-25)*.025));
+                px+=weight*Math.Sin(WalkPhase-.25)*WalkWeight*.22;
+            }
             if(!FacingRight)px=54.8-px;
             return new Point(seated.X+(px-seated.X)*SidePose,seated.Y+(py-seated.Y)*SidePose);
         }
@@ -2431,27 +2438,37 @@ namespace BoneUp
             double px1,double py1,double px2,double py2,double px3,double py3) {
             g.BezierTo(HandoverPoint(x1,y1,px1,py1),HandoverPoint(x2,y2,px2,py2),HandoverPoint(x3,y3,px3,py3),true,false);
         }
+        static Point HandoverStep(double phase,bool front,bool far) {
+            // Four-beat walk: each paw has its own contact and swing, rather than two trotting pairs.
+            const double duty=.72,cycle=16;
+            double q=phase/(Math.PI*2)+(front?0:.25)+(far?.5:0);q-=Math.Floor(q);
+            if(q<duty)return new Point((duty*.5-q)*cycle,0);
+            double u=(q-duty)/(1-duty),smooth=u*u*(3-2*u);
+            // Match the backward contact velocity at lift-off and landing to avoid a visible hitch.
+            double stride=-duty*cycle*.5+duty*cycle*smooth-cycle*(1-duty)*(2*u*u*u-3*u*u+u);
+            return new Point(stride,2.5*Math.Pow(Math.Sin(Math.PI*u),2));
+        }
         void HandoverLeg(DrawingContext dc,bool front,bool far) {
-            double phase=WalkPhase+(front?0:Math.PI)+(far?Math.PI:0);
-            double stride=Math.Sin(phase)*1.9*WalkWeight*SidePose;
-            double lift=Math.Max(0,Math.Cos(phase))*1.5*WalkWeight*SidePose;
-            double px=front?32.3:17.7,offset=far?1.1:0;
+            Point step=HandoverStep(WalkPhase,front,far);
+            double direction=FacingRight?1:-1;
+            double stride=step.X*WalkWeight*direction,lift=step.Y*WalkWeight;
+            double px=front?32.3:17.7,offset=far?1.9:0,spread=(front?.65:-.65)*ArchPose;
             bool seatedRight=front==FacingRight;
-            Point root=HandoverPoint(seatedRight?31.5:23.3,29,px,28.5-ArchPose);
-            Point foot=HandoverPoint(seatedRight?32.3:22.5,40,px+stride+offset,40-lift);
+            Point root=HandoverPoint(seatedRight?31.5:23.3,29,px,28.5-ArchPose*.6);
+            Point foot=HandoverPoint(seatedRight?32.3:22.5,40,px+stride+offset+spread,40-lift,true);
+            double bend=direction*(front?-1.3:2.2)*SidePose*(1+lift*.13);
             var g=new StreamGeometry();using(var c=g.Open()) {
                 c.BeginFigure(root,false,false);
-                c.BezierTo(new Point(root.X,root.Y+3.8),new Point(foot.X+(front?-1:1)*SidePose,foot.Y-3.4),foot,true,false);
+                c.BezierTo(new Point(root.X+bend,root.Y+4.2),new Point(foot.X+bend*.65,foot.Y-3.2),foot,true,false);
             }
             dc.PushOpacity(far?SidePose*.7:1);dc.DrawGeometry(null,far?handoverFarLeg:handoverNearLeg,g);dc.DrawEllipse(paw,null,foot,1.8,1.05);dc.Pop();
         }
         void DrawHandover(DrawingContext dc,double now) {
-            double bounce=-Math.Abs(Math.Sin(WalkPhase))*WalkWeight*.45;
-            dc.PushTransform(new TranslateTransform(0,bounce));
+            double tailSway=Math.Sin(WalkPhase-.9)*WalkWeight;
             var tail=new StreamGeometry();using(var g=tail.Open()) {
                 g.BeginFigure(HandoverPoint(34,37.8,16,29),false,false);
-                g.BezierTo(HandoverPoint(40,39,10,30-ArchPose*7),HandoverPoint(39,32,11,19-ArchPose*4),
-                    HandoverPoint(43,33,7.5+Math.Sin(WalkPhase*.45)*WalkWeight*.6,21-ArchPose*6),true,false);
+                g.BezierTo(HandoverPoint(40,39,10,30-TailArch*6+tailSway*.3),HandoverPoint(39,32,10.5+tailSway*.5,19-TailArch*4),
+                    HandoverPoint(43,33,7.5+tailSway*1.1,21-TailArch*6+Math.Sin(WalkPhase-1.2)*WalkWeight*.65),true,false);
             }dc.DrawGeometry(null,tailPen,tail);
             HandoverLeg(dc,false,true);HandoverLeg(dc,true,true);
             var body=new StreamGeometry();using(var g=body.Open()) {
@@ -2469,15 +2486,14 @@ namespace BoneUp
             double direction=FacingRight?1:-1;
             Point neck=Sim.BodyPoint(27.4,24);
             dc.PushTransform(new TranslateTransform((neck.X-27.4+Math.Max(-.18,Math.Min(.18,Sim.NodX)))*(1-SidePose)+direction*7.1*SidePose,
-                (neck.Y-24+.8+Math.Max(-.25,Math.Min(1.1,Sim.NodY+Sim.VisualPose.headBob)))*(1-SidePose)+SidePose*(1.3+ArchPose*1.2)+TalkPose*.23));
+                (neck.Y-24+.8+Math.Max(-.25,Math.Min(1.1,Sim.NodY+Sim.VisualPose.headBob)))*(1-SidePose)+SidePose*(1.3+ArchPose*.9+ArchGather*.45+Math.Cos(WalkPhase*2-.65)*WalkWeight*.24)+TalkPose*.23));
             dc.PushTransform(new ScaleTransform(1-.23*SidePose,1-.10*SidePose,27.4,20));
-            dc.PushTransform(new RotateTransform(direction*(ArchPose*4+Math.Sin(WalkPhase)*WalkWeight*1.3),27.4,24));
+            dc.PushTransform(new RotateTransform(direction*(ArchPose*3+Math.Sin(WalkPhase-.55)*WalkWeight*.9)*SidePose,27.4,24));
             Face(dc,now);dc.Pop();dc.Pop();dc.Pop();
             if(SidePose<1) {
                 dc.PushOpacity(1-SidePose);
                 Arm(dc,false,Sim.SmoothLeft);Arm(dc,true,Sim.SmoothRight);dc.Pop();
             }
-            dc.Pop();
         }
         Geometry BodyShape() {
             var shape=new StreamGeometry();using(var g=shape.Open()) {
@@ -2810,15 +2826,15 @@ namespace BoneUp
             var sim=new CatSim {Gender=breed,Active=true,InputSync=false};sim.InitScene("work");
             return new FluidPetView {Sim=sim,HandoverActor=true,Unit=unit,Width=plate.Width,Height=plate.Height,IsHitTestVisible=false,RenderTransform=new MatrixTransform()};
         }
-        void CopyHandoverMotion(FluidPetView actor,double side,double arch,double walk,double phase,bool talking)
+        void CopyHandoverMotion(FluidPetView actor,double side,double arch,double gather,double tailArch,double walk,double phase,bool talking,double time)
         {
             CatSim s=actor.Sim;
             s.Breath=Sim.Breath;s.ShoulderX=Sim.ShoulderX;s.ShoulderY=Sim.ShoulderY;s.BodyLean=Sim.BodyLean;
             s.SwayX=Sim.SwayX;s.SwayY=Sim.SwayY;s.NodX=Sim.NodX;s.NodY=Sim.NodY;
             s.SmoothLeft=Sim.SmoothLeft;s.SmoothRight=Sim.SmoothRight;
-            s.LeftEar=Sim.LeftEar*(1-side)-arch*11;s.RightEar=Sim.RightEar*(1-side)+arch*11;
-            actor.SidePose=side;actor.ArchPose=arch;actor.WalkWeight=walk;actor.WalkPhase=phase;
-            actor.TalkPose=talking?Math.Pow(Math.Sin(phase*1.8),2):0;s.VisualPose.jaw=actor.TalkPose>.08?1:0;
+            s.LeftEar=Sim.LeftEar*(1-side)-tailArch*9;s.RightEar=Sim.RightEar*(1-side)+tailArch*9;
+            actor.SidePose=side;actor.ArchPose=arch;actor.ArchGather=gather;actor.TailArch=tailArch;actor.WalkWeight=walk;actor.WalkPhase=phase;
+            actor.TalkPose=talking?Math.Pow(Math.Sin(time*19.8),2):0;s.VisualPose.jaw=actor.TalkPose>.08?1:0;
             actor.LookOverride=new Point((actor.FacingRight?1:-1)*side*.85+Sim.EyeTarget.X*(1-side),Sim.EyeTarget.Y*(1-side));
         }
         void PlaceHandoverActor(FluidPetView actor,double center,double scale)
@@ -2834,15 +2850,21 @@ namespace BoneUp
             double t=Math.Max(0,(now-handoverStarted)/1000);
             if(t>=6.25){EndHandover(true);return;}
             double aside=HandoverEase(t/.95),arrive=HandoverEase(t/1.5);
-            double arch=HandoverEase((t-1.35)/.4)*(1-HandoverEase((t-3.65)/.4));
-            double leave=HandoverEase((t-4.0)/1.6),approach=HandoverEase((t-4.25)/1.45),sit=HandoverEase((t-5.25)/.8);
-            double oldSide=t<3.65?HandoverEase((t-.15)/.75):t<3.9?1-HandoverEase((t-3.65)/.25):HandoverEase((t-3.9)/.35);
-            departingCat.FacingRight=t>=3.9;
-            double oldWalk=t<1.1?Math.Sin(Math.PI*Math.Min(1,t/1.1)):t>=4?Math.Sin(Math.PI*Math.Min(1,(t-4)/1.6)):0;
-            double newWalk=t<1.5?Math.Sin(Math.PI*t/1.5):t>=4.25?Math.Sin(Math.PI*Math.Min(1,(t-4.25)/1.45)):0;
+            double arch=HandoverEase((t-1.4)/.7)*(1-HandoverEase((t-3.45)/.75));
+            double oldArch=HandoverEase((t-1.55)/.7)*(1-HandoverEase((t-3.35)/.7));
+            double gather=HandoverEase((t-1.15)/.5)*(1-HandoverEase((t-3.55)/.8));
+            double tailArch=HandoverEase((t-1.6)/.8)*(1-HandoverEase((t-3.6)/.8));
+            double leave=HandoverEase((t-4.2)/1.45),approach=HandoverEase((t-4.3)/1.45),sit=HandoverEase((t-5.25)/.8);
+            double oldSide=t<3.55?HandoverEase((t-.15)/.75):t<3.95?1-HandoverEase((t-3.55)/.4):HandoverEase((t-3.95)/.4);
+            departingCat.FacingRight=t>=3.95;
+            double oldWalk=t<.95?HandoverEase(t/.18)*(1-HandoverEase((t-.72)/.23)):HandoverEase((t-4.2)/.18)*(1-HandoverEase((t-5.35)/.3));
+            double newWalk=t<1.5?HandoverEase(t/.18)*(1-HandoverEase((t-1.2)/.3)):HandoverEase((t-4.3)/.18)*(1-HandoverEase((t-5.45)/.3));
+            // Phase follows distance, so accelerating, slowing and stopping do not produce treadmill feet.
+            double oldDistance=13.1*aside+35*leave,newDistance=31.5*arrive+12.9*approach;
+            double phasePerUnit=Math.PI*2/(16*.82);
             bool newTalk=t>=1.9&&t<2.7,oldTalk=t>=2.95&&t<3.75;
-            CopyHandoverMotion(departingCat,oldSide,arch,oldWalk,t*11,oldTalk);
-            CopyHandoverMotion(incomingCat,1-sit,arch,newWalk,t*11+.6,newTalk);
+            CopyHandoverMotion(departingCat,oldSide,oldArch,gather,tailArch,oldWalk,oldDistance*phasePerUnit,oldTalk,t);
+            CopyHandoverMotion(incomingCat,1-sit,arch,gather,tailArch,newWalk,newDistance*phasePerUnit+.6,newTalk,t);
             PlaceHandoverActor(departingCat,27.4+13.1*aside+35*leave,1-.18*aside);
             PlaceHandoverActor(incomingCat,-17+31.5*arrive+12.9*approach,.82+.18*HandoverEase((t-5.05)/1.0));
             departingCat.Opacity=1-HandoverEase((t-5.1)/.4);
