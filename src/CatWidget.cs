@@ -274,7 +274,7 @@ namespace BoneUp
         public double LifeCalm {get{return LifeHour>=18?.7:LifeHour>=13&&LifeHour<16?.5:0;}}
         public bool Resting {get{return breakStarted>0;}}
         public double BreakElapsed(double now){return Resting?Math.Max(0,now-breakStarted):0;}
-        public string LifeLabel {get{return Resting?"陪你休息":Scene=="nap"?"午睡中":Scene=="gone"?"已下班":LifeHour>=18?"安静陪伴":LifeHour>=13&&LifeHour<16?"午后慢一点":"精神满满";}}
+        public string LifeLabel {get{return Scene=="lunch"?"埋头吃猫粮":Resting?"陪你休息":Scene=="nap"?"午睡中":Scene=="gone"?"已下班":LifeHour>=18?"安静陪伴":LifeHour>=13&&LifeHour<16?"午后慢一点":"精神满满";}}
         public void EndBreak(bool announce=true) {
             if(!Resting)return;
             double now=Now(),elapsed=BreakElapsed(now);
@@ -685,7 +685,7 @@ namespace BoneUp
             pointer=new Point(Math.Max(-1,Math.Min(1,(x-PointerAnchorX)/PointerSpanX)),Math.Max(-1,Math.Min(1,(y-PointerAnchorY)/PointerSpanY)));
             pointerSet=true;
         }
-        public Point EyeTarget {get {Point look=Resting?new Point(0,.12+Stretch*.3):InputSync && pointerSet ? pointer : new Point(0,.04);return Mix(look,new Point(0,-.25),FreshLift*.65);}}
+        public Point EyeTarget {get {Point look=Scene=="lunch"?new Point(0,.7):Scene=="nap"?new Point(0,.2):Resting?new Point(0,.12+Stretch*.3):InputSync && pointerSet ? pointer : new Point(0,.04);return Mix(look,new Point(0,-.25),FreshLift*.65);}}
         public Point MousePosition {get{return new Point(8.6+InputMX*.65,35.5+InputMY);}}
         public bool UsingMouse {get{return InputSync && leftHeld==0 && InputMouseAt>=lastLeftReceived && Now()-InputMouseAt<8000;}}
 
@@ -768,7 +768,7 @@ namespace BoneUp
             if(Level>=1 && now-lastSleepZ>5000){Burst("z",1);lastSleepZ=now;}
 
         }
-        public int FrameDelay { get { double quiet=Now()-lastInputAt;if(upStretchStarted>0 || (Resting && BreakElapsed(Now())<4500)||Now()-breakReturnAt<400)return 16;return pendingKeys.Count>0 || Now()-catActionStart<6000 || quiet<1100 || trSteps!=null || actName!=null || FxList.Count>0 ? 16 : Active?33:80; } }
+        public int FrameDelay { get { double quiet=Now()-lastInputAt;if(Scene=="lunch" && trSteps==null)return 33;if(upStretchStarted>0 || (Resting && BreakElapsed(Now())<4500)||Now()-breakReturnAt<400)return 16;return pendingKeys.Count>0 || Now()-catActionStart<6000 || quiet<1100 || trSteps!=null || actName!=null || FxList.Count>0 ? 16 : Active?33:80; } }
         public bool OffscreenIdle {get {
             double now=Now();
             return Scene=="gone" && catMode=="none" && !Active && !Commuting && !demoing && !previewing &&
@@ -1043,6 +1043,8 @@ namespace BoneUp
             if (!LOC.ContainsKey(sc)) return;
             WakeRendering();
             Scene = sc; sceneSince = Now();
+            if(sc!="lunch")propBowl=0;
+            if(sc=="lunch") {FinishUpStretch(Now());ReleaseHeldKeys();pendingKeys.Clear();FloatingKeys.Clear();actName=null;catActionStart=0;InputMouseAt=0;}
             if(sc=="gone") {Commuting=false;trSteps=null;trEnd=null;seatOv=null;actName=null;FinishUpStretch(Now());ReleaseHeldKeys();pendingKeys.Clear();FloatingKeys.Clear();camX=0;fx=27;}
             if(LOC[sc]=="bed") {
                 Commuting=false;trSteps=null;trEnd=null;seatOv=null;actName=null;catActionStart=0;
@@ -1057,6 +1059,7 @@ namespace BoneUp
                 camX = 0; bedO = new BedOpts();
                 propBowl = sc == "lunch" ? 1 : 0; propPhone = 0;
                 lampOn = loc != "bed";
+                MealMix=sc=="lunch"?1:0;NapMix=sc=="nap"?1:0;NoonMotion(Now(),0);
                 return;
             }
             Settle();
@@ -1086,13 +1089,24 @@ namespace BoneUp
             }
         }
 
-        // lunch at the desk: slurp noodles for ~10 minutes, then a food coma
-        void LunchPose(Pose p, double now)
-        {
-            p.plx=24;p.ply=28;p.prx=30;p.pry=28;p.half=true;
-            if(now-sceneSince>10*60000){p.blink=true;return;}
-            double dip=.5-.5*Math.Cos((now-sceneSince)/900);p.headBob=Rnd(4*dip);p.lick=dip>.6;
-
+        // Time-based lunch loop: eager bites, then a short swallow/lick, for the whole meal.
+        public double MealMix,NapMix,MealLower,MealChew;
+        public bool NoonPose {get{return !Commuting && (Scene=="lunch"||Scene=="nap");}}
+        void NoonMotion(double now,double dt) {
+            if(Scene!="lunch" && Scene!="nap" && MealMix==0 && NapMix==0)return;
+            double blend=1-Math.Exp(-dt/.32);
+            MealMix+=((Scene=="lunch"?1:0)-MealMix)*blend;
+            NapMix+=((Scene=="nap"?1:0)-NapMix)*blend;
+            if(MealMix<.001)MealMix=0;if(MealMix>.999)MealMix=1;
+            if(NapMix<.001)NapMix=0;if(NapMix>.999)NapMix=1;
+            double t=Math.Max(0,(now-sceneSince)/1000),cycle=t%8;
+            double swallow=Ease5((cycle-5.6)/.7)*(1-Ease5((cycle-7.1)/.9));
+            MealChew=(.5-.5*Math.Cos(t*Math.PI*2/ .48))*(1-swallow);
+            MealLower=MealMix*(1-swallow*.65);
+        }
+        void LunchPose(Pose p, double now) {
+            p.plx=19;p.ply=30;p.prx=35;p.pry=30;p.half=false;p.blink=false;
+            p.headBob=0;p.jaw=MealLower>.7?1:0;p.lick=MealLower<.65;
         }
 
         // ================= 1.1: click actions, fourth-wall effects (drawn by the window), guests =================
@@ -1408,6 +1422,7 @@ namespace BoneUp
             // scene transitions (walking to bed, leaving, coming back) + delayed bits
             if(timed.Count>0) { var due=timed.Where(tq=>tq.Key<=now).ToList();foreach(var q in due){timed.Remove(q);q.Value();} }
             RunTr(now); if (trSteps == null) Settle();
+            NoonMotion(now,dt);
             bool inTr = trSteps != null, atDesk = catMode == "seat" && !inTr;
 
             // pose + idle actions (only while working at the desk)
@@ -1725,6 +1740,7 @@ namespace BoneUp
             pointMask=Glow(ColorOf(def.furS),Color.FromArgb(0,100,82,66),new Point(.5,.5));
             var mc=(Color)ColorConverter.ConvertFromString(def.muzzle);mc.A=90;softMuzzle=Glow(mc,Color.FromArgb(0,mc.R,mc.G,mc.B),new Point(.5,.5));
             paw=Ink(def.pattern=="point"?def.furS:def.paw);arm=Fade(def.fur,def.pattern=="point"?def.furS:def.paw);
+            curledTail=null;
             handoverNearLeg=Line(fur,3.1);handoverFarLeg=Line(shade,2.7);
             outline=Line(Ink("#6051463f"),.16);detail=Line(Ink("#b051463f"),.18);stripePen=Line(shade,.7);keyMark=Line(ink,.12);tailPen=Line(shade,1.8);
             Color root=(Color)ColorConverter.ConvertFromString(def.fur), chest=(Color)ColorConverter.ConvertFromString(def.belly), tip=(Color)ColorConverter.ConvertFromString(def.pattern=="point"?def.furS:def.paw);
@@ -1750,6 +1766,10 @@ namespace BoneUp
                 DrawHandover(dc,CatSim.Now());dc.Pop();dc.Pop();dc.Pop();return;
             }
             LookOverride=null;
+            if(Sim.NoonPose) {
+                if(Arms)DrawNoonFront(dc);else DrawNoonBody(dc,CatSim.Now());
+                dc.Pop();return;
+            }
             if(Arms) {
                 dc.PushTransform(new TranslateTransform(-Sim.VisualCamera,0));
                 if(!HideDesk && Sim.VisualCamera<56)Desk(dc);
@@ -1781,6 +1801,77 @@ namespace BoneUp
             }
             dc.Pop();
         }
+        static readonly Brush food=Ink("#8b593b"),foodLight=Ink("#bd8652"),bowlInside=Ink("#c6bba8"),mat=Ink("#e8e6dc");
+        static readonly Pen bowlRim=Line(Ink("#d2c6b3"),.55);
+        DrawingGroup foodBowl;
+        Pen curledTail;
+        Point NoonPoint(double x,double y,double sx,double sy,double nap) {
+            Point p=Sim.BodyPoint(x,y);return new Point(p.X+(sx-p.X)*nap,p.Y+(sy-p.Y)*nap-Sim.Breath*.15*nap);
+        }
+        Geometry NoonBody(double n) {
+            var shape=new StreamGeometry();using(var g=shape.Open()) {
+                g.BeginFigure(NoonPoint(22,23.4,30,27,n),true,true);
+                g.BezierTo(NoonPoint(20.8,28,18,26,n),NoonPoint(17.5,31.8,14,32,n),NoonPoint(18,35.8,16,38,n),true,false);
+                g.BezierTo(NoonPoint(18.3,39.6,18,42,n),NoonPoint(22.7,41,25,43,n),NoonPoint(27.5,41,31,42,n),true,false);
+                g.BezierTo(NoonPoint(32.5,41,40,42,n),NoonPoint(36.5,39.7,42,36,n),NoonPoint(36.6,35.8,39,31,n),true,false);
+                g.BezierTo(NoonPoint(36.9,31.8,37,27,n),NoonPoint(33.8,28,33,26,n),NoonPoint(33,23.4,30,27,n),true,false);
+                g.BezierTo(NoonPoint(31,20.5,30,27,n),NoonPoint(24,20.5,30,27,n),NoonPoint(22,23.4,30,27,n),true,false);
+            }return shape;
+        }
+        void DrawNoonBody(DrawingContext dc,double now) {
+            double n=Sim.NapMix,m=Sim.MealLower,chew=Sim.MealChew*Sim.MealMix;
+            dc.PushOpacity(n*.7);dc.DrawEllipse(mat,null,new Point(27.4,42.5),16,3);dc.Pop();
+            dc.PushOpacity(1-n);Tail(dc,now);dc.Pop();
+            dc.DrawGeometry(fur,outline,NoonBody(n));
+            dc.PushOpacity(1-n);dc.DrawGeometry(cream,null,BodyEllipse(27.4,34.7,5.4,5.2));dc.Pop();
+            if(def.pattern=="cow"||def.pattern=="calico")dc.DrawEllipse(shade,null,NoonPoint(21.2,34.8,36,32,n),1.5+n,2.5);
+            dc.DrawEllipse(paw,null,new Point(22.5-2*n,40+n),2,1);dc.DrawEllipse(paw,null,new Point(32.3-7*n,40+1.5*n),2,1);
+            Point neck=Sim.BodyPoint(27.4,24);
+            double headY=(neck.Y-24+.8)*(1-n)+14*n+12*m+.7*chew;
+            dc.PushTransform(new TranslateTransform((neck.X-27.4)*(1-n)-5*n+Math.Sin(now/330)*.12*m,headY));
+            dc.PushTransform(new RotateTransform(-12*n+Math.Sin(now/350)*1.8*m,27.4,22));
+            dc.PushTransform(new ScaleTransform(1-.17*n-.04*m,1-.13*n-.12*m,27.4,20));
+            Face(dc,now);dc.Pop();dc.Pop();dc.Pop();
+            if(n>0) {
+                if(curledTail==null)curledTail=Line(shade,3.1);
+                var tail=new StreamGeometry();using(var g=tail.Open()) {
+                    g.BeginFigure(new Point(38,34),false,false);
+                    g.BezierTo(new Point(44,41),new Point(31,45),new Point(27+Math.Sin(now/2200)*.22,40.8),true,false);
+                }dc.PushOpacity(n);dc.DrawGeometry(null,curledTail,tail);dc.Pop();
+                dc.PushOpacity(n*(.35+.35*(.5+.5*Math.Sin(now/1700))));dc.DrawText(sleepy,new Point(38,22-Math.Sin(now/1700)));dc.Pop();
+            }
+        }
+        void CacheFoodBowl() {
+            if(foodBowl!=null)return;
+            foodBowl=new DrawingGroup();using(var d=foodBowl.Open()) {
+                d.DrawEllipse(deckShadow,null,new Point(27.4,43),8.5,1.3);
+                d.DrawRoundedRectangle(keyTop,bowlRim,new Rect(20,36,14.8,6),2.7,2.7);
+                d.DrawEllipse(bowlInside,bowlRim,new Point(27.4,36.1),7.4,2.3);
+                for(int i=0;i<22;i++) {
+                    double x=22+(i%6)*1.9+(i/6%2)*.5,y=35+(i/6)*.63;
+                    d.DrawEllipse(i%3==0?foodLight:food,null,new Point(x,y),.7,.48);
+                }
+                d.DrawEllipse(orange,null,new Point(27.4,40),.9,.65);
+                for(int i=0;i<3;i++)d.DrawEllipse(orange,null,new Point(26.5+i*.9,38.9-Math.Sin(i*Math.PI/2)*.25),.3,.35);
+            }foodBowl.Freeze();
+        }
+        void DrawNoonFront(DrawingContext dc) {
+            double m=Sim.MealMix,n=Sim.NapMix;
+            if(m+n<1 && !HideDesk){dc.PushOpacity(Math.Max(0,1-m-n));Desk(dc);dc.Pop();}
+            if(m>.001) {
+                dc.PushOpacity(m);
+                Arm(dc,false,new Point(18.5,30.5),true);Arm(dc,true,new Point(35.5,30.5),true);
+                CacheFoodBowl();dc.PushTransform(new TranslateTransform(0,(1-m)*9));dc.DrawDrawing(foodBowl);dc.Pop();
+                // A few bounded crumbs, driven by phase rather than allocating particles.
+                if(Sim.MealLower>.7)for(int i=0;i<3;i++) {
+                    double t=((CatSim.Now()/480)+i/3.0)%1;
+                    dc.PushOpacity((1-t)*.7);
+                    dc.DrawEllipse(foodLight,null,new Point(27.4+(i-1)*(2+4*t),35.5-2.2*Math.Sin(Math.PI*t)),.25,.2);dc.Pop();
+                }
+                dc.Pop();
+            }
+        }
+
         void Curve(StreamGeometryContext g,double x1,double y1,double x2,double y2,double x3,double y3) {
             g.BezierTo(Sim.BodyPoint(x1,y1),Sim.BodyPoint(x2,y2),Sim.BodyPoint(x3,y3),true,false);
         }
@@ -1903,6 +1994,7 @@ namespace BoneUp
             double blink=phase<240?Math.Pow(Math.Sin(Math.PI*phase/240),2):0;
             double desired=Sim.VisualMode=="bed" || (p.blink && Sim.Level>.8)?1:p.half?.14:0;
             desired=Math.Max(desired,Sim.Stretch*.8+Sim.RestEase*.12);
+            if(Sim.NoonPose)desired=Math.Max(Sim.NapMix,Sim.MealLower*.3);
             eyeClose+=(desired-eyeClose)*(1-Math.Exp(-dt/.10));
             double close=Math.Max(blink,eyeClose);
             for(int i=0;i<2;i++) {
@@ -1928,12 +2020,12 @@ namespace BoneUp
             dc.PushTransform(new TranslateTransform(turnX*.25,turnY*.1));
             dc.PushTransform(new ScaleTransform(.8,.8,27.4,21.8));
             dc.DrawGeometry(pink,null,noseShape);
-            if(p.jaw>0) {double opening=HandoverActor?Math.Max(.15,TalkPose):1;dc.DrawEllipse(black,null,new Point(27.4,23),1.1,1.45*opening);dc.DrawEllipse(pink,null,new Point(27.4,23+.7*opening),.65,.35*opening);}
+            if(p.jaw>0) {double opening=Sim.Scene=="lunch"?.12+.22*Sim.MealChew:HandoverActor?Math.Max(.15,TalkPose):1;dc.DrawEllipse(black,null,new Point(27.4,23),1.1,1.45*opening);dc.DrawEllipse(pink,null,new Point(27.4,23+.7*opening),.65,.35*opening);}
             else dc.DrawGeometry(null,eyelid,mouthShape);
             if(p.lick)dc.DrawEllipse(pink,null,new Point(26.7,23.1),.42,.65);dc.Pop();dc.Pop();
             for(int i=0;i<2;i++){dc.DrawLine(detail,new Point(20.2,21.5+i),new Point(16.7+farLeft*.3,21+i*1.8));dc.DrawLine(detail,new Point(34.7,21.5+i),new Point(38-farRight*.3,21+i*1.8));}
             dc.Pop();dc.Pop();
-            if(Sim.Level>=1||Sim.VisualMode=="bed")dc.DrawText(sleepy,new Point(38,9-Math.Sin(now/1000)));
+            if(!Sim.NoonPose && (Sim.Level>=1||Sim.VisualMode=="bed"))dc.DrawText(sleepy,new Point(38,9-Math.Sin(now/1000)));
         }
         void CacheKeyboard() {
             if(keyboardDrawing!=null)return;

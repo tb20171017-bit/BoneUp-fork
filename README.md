@@ -6,6 +6,18 @@
 
 [直接下载 ZIP](https://github.com/tb20171017-bit/BoneUp-fork/releases/latest/download/BoneUp-fork-Windows.zip) · [版本说明与校验文件](https://github.com/tb20171017-bit/BoneUp-fork/releases/latest)
 
+## v1.2.8 · 猛吃猫粮，安心午睡
+
+- **11:50–12:30 吃猫粮**：猫咪低头连续吃粮，穿插抬头吞咽、舔嘴和少量碎屑；整个午饭时段持续播放，不再吃十分钟就提前打盹。
+- **12:30–13:30 午睡**：食盆收起，猫咪蜷身闭眼，保留轻微呼吸、尾巴动作和睡眠提示。
+- **13:30 恢复工作**：醒来后回到键盘，继续敲键和鼠标互动；午间不会被键鼠输入打断，也不会把午休算成久坐。
+
+<img src="docs/images/noon-routine.gif" alt="v1.2.8 猫咪猛吃猫粮、收起食盆蜷身午睡、醒来恢复工作" width="396">
+
+*约 14 秒演示，由本版实际绘制逻辑生成；压缩展示一天的午间阶段，各阶段内动作按原速播放，GIF 不含声音。支持全部 15 款毛色，保留敲键、走路、换班和 UP 反馈。*
+
+以上为工作日默认作息。升级会保留已保存的时间；若旧版午睡仍为 12:55，可在 **设置 → 作息与提醒 → 固定作息** 中将午饭、午睡、下午开始分别设为 **11:50、12:30、13:30**。任务模式继续使用原有规则。
+
 ## v1.2.7 · 漂浮按键缓存，清理旧像素绘制
 
 - **漂浮按键复用外观**：缓存文字、键框和底色，复用运动变换；保持原有出现位置、轨迹、旋转、淡出和长按只出现一次的规则。缓存有容量上限，空白按键层不再反复重绘。
@@ -152,7 +164,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\src\pack.ps1
 
 兼容系统编译器的 C# 5 语法；没有 NuGet 依赖。贡献流程见 [CONTRIBUTING.md](CONTRIBUTING.md)。
 
-维护者生成预编译运行包：`powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\release.ps1 -Version 1.2.7`。输出 `dist/BoneUp-fork-Windows.zip` 和 `dist/SHA256SUMS.txt`，用于 GitHub Release。
+维护者生成预编译运行包：`powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\release.ps1 -Version 1.2.8`。输出 `dist/BoneUp-fork-Windows.zip` 和 `dist/SHA256SUMS.txt`，用于 GitHub Release。
 
 ## 致谢与许可
 

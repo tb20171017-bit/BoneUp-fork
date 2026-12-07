@@ -24,9 +24,9 @@ using Microsoft.Win32;
 using Drawing = System.Drawing;
 using WinForms = System.Windows.Forms;
 
-[assembly: System.Reflection.AssemblyVersion("1.2.7.0")]
-[assembly: System.Reflection.AssemblyFileVersion("1.2.7.0")]
-[assembly: System.Reflection.AssemblyInformationalVersion("1.2.7")]
+[assembly: System.Reflection.AssemblyVersion("1.2.8.0")]
+[assembly: System.Reflection.AssemblyFileVersion("1.2.8.0")]
+[assembly: System.Reflection.AssemblyInformationalVersion("1.2.8")]
 
 namespace BoneUp
 {
@@ -62,7 +62,7 @@ namespace BoneUp
         public string MorningFirst = "09:20";
         public string MorningLast = "11:20";
         public string Lunch = "11:50";
-        public string Sleep = "12:55";
+        public string Sleep = "12:30";
         public string Wake = "13:30";
         public string OffWork = "18:00";
         public int IntervalMinutes = 60;
