@@ -17,16 +17,15 @@ using System.Windows.Interop;
 using System.Windows.Markup;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
-using System.Windows.Media.Effects;
 using System.Windows.Shapes;
 using System.Windows.Threading;
 using Microsoft.Win32;
 using Drawing = System.Drawing;
 using WinForms = System.Windows.Forms;
 
-[assembly: System.Reflection.AssemblyVersion("1.2.8.0")]
-[assembly: System.Reflection.AssemblyFileVersion("1.2.8.0")]
-[assembly: System.Reflection.AssemblyInformationalVersion("1.2.8")]
+[assembly: System.Reflection.AssemblyVersion("1.3.0.0")]
+[assembly: System.Reflection.AssemblyFileVersion("1.3.0.0")]
+[assembly: System.Reflection.AssemblyInformationalVersion("1.3.0")]
 
 namespace BoneUp
 {
@@ -78,7 +77,7 @@ namespace BoneUp
         public int TaskInterval = 60;
         // 悬浮打工猫（代替整点「站起来」全屏弹窗）
         public bool CatEnabled = true;
-        public string CatBreed = "maine";
+        public string CatBreed = "scar";
         public int CatScale = 4;
         public bool CatFocus = false;
         public bool InputSync = true;
@@ -435,78 +434,6 @@ namespace BoneUp
         }
     }
 
-    // ------------------------------------------------------------------ alpha-packed video shader
-    // The videos carry colour (premultiplied over black) in the top half and an alpha matte in the bottom
-    // half. This pixel shader recombines them so the animation floats over the translucent backdrop.
-    // It is compiled at runtime with D3DCompiler_47.dll, which ships with Windows 10/11.
-    [ComImport, Guid("8BA5FB08-5195-40e2-AC58-0D989C3A0102"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-    interface ID3DBlob
-    {
-        [PreserveSig] IntPtr GetBufferPointer();
-        [PreserveSig] IntPtr GetBufferSize();
-    }
-
-    public class AlphaPackEffect : ShaderEffect
-    {
-        [DllImport("d3dcompiler_47.dll", CharSet = CharSet.Ansi)]
-        static extern int D3DCompile(byte[] src, IntPtr size, string name, IntPtr defines, IntPtr include,
-            string entry, string target, uint flags1, uint flags2, out ID3DBlob code, out ID3DBlob errors);
-
-        const string Hlsl = @"
-sampler2D input : register(s0);
-float4 main(float2 uv : TEXCOORD) : COLOR
-{
-    if (uv.y >= 0.5) return float4(0, 0, 0, 0);
-    float4 c = tex2D(input, uv);
-    float a = saturate(tex2D(input, float2(uv.x, uv.y + 0.5)).g);
-    return float4(min(c.rgb, a), a);
-}";
-
-        static PixelShader cached;
-        static bool failed;
-
-        public static readonly DependencyProperty InputProperty =
-            ShaderEffect.RegisterPixelShaderSamplerProperty("Input", typeof(AlphaPackEffect), 0);
-
-        public Brush Input
-        {
-            get { return (Brush)GetValue(InputProperty); }
-            set { SetValue(InputProperty, value); }
-        }
-
-        AlphaPackEffect(PixelShader ps)
-        {
-            PixelShader = ps;
-            UpdateShaderValue(InputProperty);
-        }
-
-        public static ShaderEffect TryCreate()
-        {
-            if (failed) return null;
-            try
-            {
-                if (cached == null)
-                {
-                    byte[] src = System.Text.Encoding.ASCII.GetBytes(Hlsl);
-                    ID3DBlob code, errors;
-                    int hr = D3DCompile(src, new IntPtr(src.Length), "boneup", IntPtr.Zero, IntPtr.Zero,
-                        "main", "ps_2_0", 0, 0, out code, out errors);
-                    if (hr < 0 || code == null) { failed = true; return null; }
-                    byte[] bytes = new byte[code.GetBufferSize().ToInt32()];
-                    Marshal.Copy(code.GetBufferPointer(), bytes, 0, bytes.Length);
-                    Marshal.ReleaseComObject(code);
-                    if (errors != null) Marshal.ReleaseComObject(errors);
-                    PixelShader ps = new PixelShader();
-                    ps.SetStreamSource(new MemoryStream(bytes));
-                    ps.Freeze();
-                    cached = ps;
-                }
-                return new AlphaPackEffect(cached);
-            }
-            catch (Exception) { failed = true; return null; }
-        }
-    }
-
     // ------------------------------------------------------------------ copy (texts on the overlay)
     class Copy
     {
@@ -604,7 +531,8 @@ float4 main(float2 uv : TEXCOORD) : COLOR
         readonly Controller app;
         readonly List<Window> windows = new List<Window>();
         readonly List<FrameworkElement> roots = new List<FrameworkElement>();
-        MediaElement media;
+        MediaPlayer media;
+        DispatcherTimer illustrationTimer;
         SoundPlayer loopPlayer;
         DispatcherTimer closeTimer, speakTimer;
         bool closed;
@@ -616,19 +544,19 @@ float4 main(float2 uv : TEXCOORD) : COLOR
   <Grid.Resources>
     <Style x:Key='Pill' TargetType='Button'>
       <Setter Property='Foreground' Value='#141413'/>
-      <Setter Property='Background' Value='#14FFFFFF'/>
-      <Setter Property='BorderBrush' Value='#33FFFFFF'/>
+      <Setter Property='Background' Value='#F9FFFCF7'/>
+      <Setter Property='BorderBrush' Value='#DFD4C6'/>
       <Setter Property='FontSize' Value='17'/>
       <Setter Property='FontWeight' Value='SemiBold'/>
       <Setter Property='FontFamily' Value='Microsoft YaHei UI, Segoe UI Emoji'/>
-      <Setter Property='Padding' Value='26,11'/>
+      <Setter Property='Padding' Value='28,13'/>
       <Setter Property='Margin' Value='6'/>
       <Setter Property='Cursor' Value='Hand'/>
       <Setter Property='Focusable' Value='False'/>
       <Setter Property='Template'>
         <Setter.Value>
           <ControlTemplate TargetType='Button'>
-            <Border x:Name='bd' CornerRadius='24' Background='{TemplateBinding Background}'
+            <Border x:Name='bd' CornerRadius='14' Background='{TemplateBinding Background}'
                     BorderBrush='{TemplateBinding BorderBrush}' BorderThickness='1' Padding='{TemplateBinding Padding}'>
               <ContentPresenter HorizontalAlignment='Center' VerticalAlignment='Center'/>
             </Border>
@@ -642,36 +570,38 @@ float4 main(float2 uv : TEXCOORD) : COLOR
     </Style>
   </Grid.Resources>
   <Grid.RowDefinitions>
-    <RowDefinition x:Name='stageRow' Height='58*'/>
-    <RowDefinition x:Name='copyRow' Height='42*'/>
+    <RowDefinition x:Name='stageRow' Height='50*'/>
+    <RowDefinition x:Name='copyRow' Height='50*'/>
   </Grid.RowDefinitions>
   <Rectangle x:Name='backdrop' Grid.RowSpan='2' IsHitTestVisible='False'>
     <Rectangle.Fill>
       <RadialGradientBrush Center='0.5,0.4' GradientOrigin='0.5,0.4' RadiusX='0.6' RadiusY='0.475'>
-        <GradientStop Color='#F0FAF9F5' Offset='0'/>
+        <GradientStop Color='#F7FFF9ED' Offset='0'/>
         <GradientStop Color='#F6F2F0E9' Offset='0.55'/>
-        <GradientStop Color='#FBEEECE3' Offset='1'/>
+        <GradientStop Color='#FBECE5D9' Offset='1'/>
       </RadialGradientBrush>
     </Rectangle.Fill>
   </Rectangle>
   <Rectangle x:Name='dim' Grid.RowSpan='2' Fill='Black' Opacity='0' IsHitTestVisible='False'/>
-  <Viewbox x:Name='stageBox' Grid.Row='0' Stretch='Uniform' VerticalAlignment='Bottom' Margin='40,36,40,0' Opacity='0'>
-    <Grid Width='1400' Height='940' ClipToBounds='True'>
-      <Canvas Width='1400' Height='940'>
-        <MediaElement x:Name='media' LoadedBehavior='Manual' UnloadedBehavior='Manual' Stretch='Fill' Width='1400' Height='1880'/>
-      </Canvas>
-      <Canvas x:Name='clock' Width='1400' Height='940'/>
+  <Viewbox x:Name='stageBox' Grid.Row='0' Stretch='Uniform' VerticalAlignment='Bottom' Margin='24,24,24,0' Opacity='0'>
+    <Grid Width='420' Height='314'>
+      <Ellipse Width='277' Height='277' Fill='#65F0CEAA' Margin='0,19,0,0'/>
+      <Path Fill='#D57D56' Data='M 0,13 Q 11,12 13,0 Q 15,12 26,13 Q 15,15 13,26 Q 11,15 0,13 Z' HorizontalAlignment='Left' VerticalAlignment='Top' Margin='60,91,0,0'/>
+      <Path Fill='#7D996E' Data='M 0,9 Q 8,8 9,0 Q 10,8 18,9 Q 10,10 9,18 Q 8,10 0,9 Z' HorizontalAlignment='Right' VerticalAlignment='Top' Margin='0,59,69,0'/>
+      <Canvas x:Name='art' Width='336' Height='300' IsHitTestVisible='False'/>
     </Grid>
   </Viewbox>
-  <StackPanel x:Name='copy' Grid.Row='1' VerticalAlignment='Top' HorizontalAlignment='Center' Margin='0,18,0,0' Opacity='0'>
+  <Viewbox Grid.Row='1' Stretch='Uniform' StretchDirection='DownOnly' Margin='12,10,12,44' VerticalAlignment='Top' x:Name='messageBox'>
+  <StackPanel x:Name='copy' HorizontalAlignment='Center' Opacity='0'>
     <StackPanel.RenderTransform><TranslateTransform x:Name='copyShift' Y='14'/></StackPanel.RenderTransform>
-    <TextBlock x:Name='eyebrow' Foreground='#D97757' FontFamily='Consolas, Microsoft YaHei UI' FontSize='16' FontWeight='SemiBold' HorizontalAlignment='Center'/>
+    <TextBlock x:Name='eyebrow' Foreground='#B15333' FontFamily='Microsoft YaHei UI' FontSize='16' FontWeight='SemiBold' HorizontalAlignment='Center'/>
     <TextBlock x:Name='title' Foreground='#141413' FontFamily='Microsoft YaHei UI' FontWeight='Bold' FontSize='76' HorizontalAlignment='Center' Margin='0,8,0,6'/>
     <TextBlock x:Name='sub' Foreground='#B0141413' FontFamily='Microsoft YaHei UI' FontSize='20' TextAlignment='Center' HorizontalAlignment='Center' LineHeight='32'/>
     <WrapPanel x:Name='actions' HorizontalAlignment='Center' Margin='0,22,0,0'/>
   </StackPanel>
+  </Viewbox>
   <TextBlock x:Name='hint' Grid.Row='1' VerticalAlignment='Bottom' HorizontalAlignment='Center' Margin='0,0,0,18'
-             Foreground='#807A7870' FontFamily='Microsoft YaHei UI' FontSize='12'/>
+             Foreground='#A14F463B' FontFamily='Microsoft YaHei UI' FontSize='12'/>
 </Grid>";
 
         public Overlay(Controller app, Kind kind, string time, string next, string ot, string elapsed)
@@ -721,15 +651,24 @@ float4 main(float2 uv : TEXCOORD) : COLOR
             double hDip = b.Height / scale;
             TextBlock titleText = (TextBlock)root.FindName("title");
             titleText.Text = copy.Title;
-            titleText.FontSize = Math.Max(40, Math.Min(84, hDip * 0.075));
+            titleText.FontSize = Math.Max(28, Math.Min(66, Math.Min(w.Width/11,hDip*.065)));
             TextBlock subText = (TextBlock)root.FindName("sub");
             subText.Text = copy.Sub;
             subText.FontSize = Math.Max(15, Math.Min(21, hDip * 0.02));
             subText.LineHeight = subText.FontSize * 1.55;
+            subText.TextWrapping=TextWrapping.Wrap;subText.MaxWidth=w.Width*.86;
+            if(Kind==Kind.Sleep){
+                ((Rectangle)root.FindName("dim")).Fill=new SolidColorBrush(Color.FromRgb(51,53,62));
+                ((Rectangle)root.FindName("dim")).Opacity=.84;
+                titleText.Foreground=Brushes.FloralWhite;subText.Foreground=Brushes.WhiteSmoke;
+                ((TextBlock)root.FindName("eyebrow")).Foreground=Brushes.PeachPuff;
+                ((TextBlock)root.FindName("hint")).Foreground=Brushes.WhiteSmoke;
+            }
             int autoClose = app.Config.AutoCloseSeconds;
             ((TextBlock)root.FindName("hint")).Text = "Enter 确认 · Esc 关闭" + (autoClose > 0 ? " · " + autoClose + " 秒后自动关闭" : "");
 
             WrapPanel actions = (WrapPanel)root.FindName("actions");
+            actions.MaxWidth=Math.Max(360,w.Width-48);
             Style pill = (Style)root.FindResource("Pill");
             for (int i = 0; i < copy.Actions.Count; i++)
             {
@@ -738,7 +677,7 @@ float4 main(float2 uv : TEXCOORD) : COLOR
                 btn.Content = copy.Actions[i].Key;
                 if (i == 0)
                 {
-                    btn.Background = new SolidColorBrush(Color.FromRgb(0xD9, 0x77, 0x57));
+                    btn.Background = new SolidColorBrush(Color.FromRgb(198,97,61));
                     btn.BorderBrush = btn.Background;
                     btn.Foreground = Brushes.White;
                 }
@@ -750,22 +689,14 @@ float4 main(float2 uv : TEXCOORD) : COLOR
             Viewbox stageBox = (Viewbox)root.FindName("stageBox");
             if (isPrimary)
             {
-                media = (MediaElement)root.FindName("media");
-                ShaderEffect fx = AlphaPackEffect.TryCreate();
-                if (fx != null) media.Effect = fx;
-                else
-                {
-                    // no shader available: show the colour half only (opaque scene on the backdrop)
-                    media.Height = 1880;
-                    media.Clip = new RectangleGeometry(new Rect(0, 0, 1400, 940));
-                }
-                DrawClock((Canvas)root.FindName("clock"), time);
+                media=new MediaPlayer();
+                AddIllustration((Canvas)root.FindName("art"));
             }
             else
             {
                 stageBox.Visibility = Visibility.Collapsed;
                 ((RowDefinition)root.FindName("stageRow")).Height = new GridLength(0);
-                ((StackPanel)root.FindName("copy")).VerticalAlignment = VerticalAlignment.Center;
+                ((Viewbox)root.FindName("messageBox")).VerticalAlignment = VerticalAlignment.Center;
             }
 
             w.KeyDown += delegate(object s, KeyEventArgs e)
@@ -790,28 +721,42 @@ float4 main(float2 uv : TEXCOORD) : COLOR
             catch (Exception) { return 1.0; }
         }
 
-        void DrawClock(Canvas canvas, string time)
+        void AddIllustration(Canvas stage)
         {
-            int m = Math.Max(0, HM.Parse(time));
-            double cx = 200, cy = 272;
-            Brush hand = new SolidColorBrush(Color.FromRgb(0xEF, 0xE6, 0xD6));
-            canvas.Children.Add(HandLine(cx, cy, 8, 36, 8, hand, (m / 60.0 % 12) * 30));
-            canvas.Children.Add(HandLine(cx, cy, 12, 54, 5.2, hand, (m % 60) * 6));
-            System.Windows.Shapes.Ellipse dot = new System.Windows.Shapes.Ellipse();
-            dot.Width = 12.8; dot.Height = 12.8;
-            dot.Fill = new SolidColorBrush(Color.FromRgb(0xD9, 0x77, 0x57));
-            Canvas.SetLeft(dot, cx - 6.4); Canvas.SetTop(dot, cy - 6.4);
-            canvas.Children.Add(dot);
-        }
-
-        static System.Windows.Shapes.Line HandLine(double cx, double cy, double tail, double len, double width, Brush b, double angle)
-        {
-            System.Windows.Shapes.Line l = new System.Windows.Shapes.Line();
-            l.X1 = cx; l.Y1 = cy + tail; l.X2 = cx; l.Y2 = cy - len;
-            l.Stroke = b; l.StrokeThickness = width;
-            l.StrokeStartLineCap = PenLineCap.Round; l.StrokeEndLineCap = PenLineCap.Round;
-            l.RenderTransform = new RotateTransform(angle, cx, cy);
-            return l;
+            if(Kind==Kind.OffWork || Kind==Kind.OvertimeEnd) {
+                // The companion has left the desk. Keep the farewell independent of its state.
+                stage.Children.Add((FrameworkElement)XamlReader.Parse(@"
+<Canvas xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' Width='336' Height='300'>
+  <Canvas.Clip><EllipseGeometry Center='168,159.5' RadiusX='138' RadiusY='138'/></Canvas.Clip>
+  <Ellipse Canvas.Left='30' Canvas.Top='21.5' Width='276' Height='276'>
+    <Ellipse.Fill><LinearGradientBrush StartPoint='0,0' EndPoint='0,1'><GradientStop Color='#EB9774' Offset='0'/><GradientStop Color='#FFE4B2' Offset='.61'/></LinearGradientBrush></Ellipse.Fill>
+  </Ellipse>
+  <Ellipse Canvas.Left='120' Canvas.Top='91' Width='96' Height='96' Fill='#FFF4D3'/>
+  <Path Fill='#F1B084' Data='M0,171 Q75,106 152,166 T336,136 V300 H0Z'/>
+  <Path Fill='#BF6C51' Data='M0,177 C105,250 180,115 336,183 V300 H0Z'/>
+  <Path Fill='#85524C' Data='M0,154 Q95,163 189,217 T336,203 V300 H0Z'/>
+  <Path Fill='#4D4647' Data='M0,257 Q135,261 336,189 V300 H0Z'/>
+  <Path Stroke='#78473E' StrokeThickness='3.2' StrokeStartLineCap='Round' StrokeEndLineCap='Round' Data='M90,91 Q99,87 104,98 Q107,89 117,90 M210,70 Q219,67 223,78 Q227,69 236,70 M230,103 Q236,101 241,109 Q245,102 251,103'/>
+  <Path Stroke='#4D4647' StrokeThickness='5' StrokeLineJoin='Round' Fill='#4D4647' Data='M219,236 L219,180 235,159 252,180 252,236 Z M234,160 L264,160 280,180 251,180 Z'/>
+  <Path Fill='#FFD69F' Data='M227,185 H236 V197 H227 Z M240,185 H248 V197 H240 Z'/>
+</Canvas>"));
+                return;
+            }
+            string coat=app.Config.CatBreed;
+            var sim=new CatSim {Gender=CatDef.Resolve(coat),InputSync=false,Focus=true,HourMs=36000000};
+            sim.InitScene(Kind==Kind.Lunch?"lunch":Kind==Kind.Sleep?"nap":"work");
+            sim.Active=Kind!=Kind.Lunch && Kind!=Kind.Sleep;
+            sim.Frame();
+            if(sim.Active)sim.StandUp();
+            var body=new FluidPetView{Sim=sim,Unit=6,Width=336,Height=300};
+            var paws=new FluidPetView{Sim=sim,Unit=6,Width=336,Height=300,Arms=true};
+            stage.Children.Add(body);stage.Children.Add(paws);
+            illustrationTimer=new DispatcherTimer{Interval=TimeSpan.FromMilliseconds(40)};
+            illustrationTimer.Tick+=delegate {
+                sim.Frame();body.InvalidateVisual();paws.InvalidateVisual();
+                double interval=sim.Active && CatSim.Now()-sim.RefreshAt<2700?33:Kind==Kind.Lunch?40:80;
+                if(illustrationTimer.Interval.TotalMilliseconds!=interval)illustrationTimer.Interval=TimeSpan.FromMilliseconds(interval);
+            };
         }
 
         public void Show()
@@ -843,20 +788,22 @@ float4 main(float2 uv : TEXCOORD) : COLOR
                 backdrop.BeginAnimation(UIElement.OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(600)));
                 if (Kind == Kind.Sleep)
                 {
-                    // "lights off": darken the room behind the scene, like the Mac version
-                    DoubleAnimation dim = new DoubleAnimation(0, 0.55, TimeSpan.FromMilliseconds(2600));
+                    // Darken the background while retaining readable contrast.
+                    DoubleAnimation dim = new DoubleAnimation(.84, .96, TimeSpan.FromMilliseconds(2600));
                     dim.BeginTime = TimeSpan.FromMilliseconds(2100);
                     ((Rectangle)root.FindName("dim")).BeginAnimation(UIElement.OpacityProperty, dim);
                 }
             }
 
+            if(illustrationTimer!=null)illustrationTimer.Start();
             if (media != null)
             {
+                // Preserve the original audio track and wake alarm timing.
                 string path = System.IO.Path.Combine(app.AssetsDir, Kinds.Video(Kind));
                 media.Volume = app.Config.Volume;
                 media.IsMuted = !app.Config.SoundEnabled;
                 media.MediaEnded += OnMediaEnded;
-                media.Source = new Uri(path, UriKind.Absolute);
+                media.Open(new Uri(path, UriKind.Absolute));
                 media.Play();
             }
 
@@ -875,7 +822,7 @@ float4 main(float2 uv : TEXCOORD) : COLOR
             speakTimer.Start();
         }
 
-        void OnMediaEnded(object sender, RoutedEventArgs e)
+        void OnMediaEnded(object sender, EventArgs e)
         {
             if (closed || media == null) return;
             if (Kind == Kind.Sleep)
@@ -906,7 +853,8 @@ float4 main(float2 uv : TEXCOORD) : COLOR
             if (closeTimer != null) closeTimer.Stop();
             if (speakTimer != null) speakTimer.Stop();
             if (loopPlayer != null) { try { loopPlayer.Stop(); } catch (Exception) { } }
-            if (media != null) { media.Stop(); media.Close(); }
+            if(illustrationTimer!=null)illustrationTimer.Stop();
+            if (media != null) { media.MediaEnded-=OnMediaEnded;media.Stop(); media.Close(); }
 
             foreach (FrameworkElement root in roots)
                 root.BeginAnimation(UIElement.OpacityProperty, new DoubleAnimation(1, 0, TimeSpan.FromMilliseconds(280)));
@@ -925,75 +873,131 @@ float4 main(float2 uv : TEXCOORD) : COLOR
     // ------------------------------------------------------------------ settings window
     class SettingsWindow
     {
+        const string SliderMarkup=@"<Style TargetType='Slider'><Setter Property='Height' Value='28'/><Setter Property='IsMoveToPointEnabled' Value='True'/><Setter Property='Template'><Setter.Value><ControlTemplate TargetType='Slider'><Track x:Name='PART_Track' Height='22' VerticalAlignment='Center'><Track.DecreaseRepeatButton><RepeatButton Command='{x:Static Slider.DecreaseLarge}'><RepeatButton.Template><ControlTemplate TargetType='RepeatButton'><Border Height='4' CornerRadius='2' Background='#C6613D' VerticalAlignment='Center'/></ControlTemplate></RepeatButton.Template></RepeatButton></Track.DecreaseRepeatButton><Track.Thumb><Thumb Width='16' Height='16'><Thumb.Template><ControlTemplate TargetType='Thumb'><Ellipse Fill='#FFFEFA' Stroke='#C6613D' StrokeThickness='2'/></ControlTemplate></Thumb.Template></Thumb></Track.Thumb><Track.IncreaseRepeatButton><RepeatButton Command='{x:Static Slider.IncreaseLarge}'><RepeatButton.Template><ControlTemplate TargetType='RepeatButton'><Border Height='4' CornerRadius='2' Background='#E1DACE' VerticalAlignment='Center'/></ControlTemplate></RepeatButton.Template></RepeatButton></Track.IncreaseRepeatButton></Track></ControlTemplate></Setter.Value></Setter></Style>";
         const string Xaml = @"
 <Grid xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' xmlns:x='http://schemas.microsoft.com/winfx/2006/xaml' Background='#FAF9F5' TextElement.Foreground='#3D3932' TextElement.FontFamily='Microsoft YaHei UI' TextElement.FontSize='13' UseLayoutRounding='True'>
   <Grid.Resources>
     <Style TargetType='TextBlock'><Setter Property='VerticalAlignment' Value='Center'/></Style>
-    <Style x:Key='Hint' TargetType='TextBlock'><Setter Property='Foreground' Value='#8A8175'/><Setter Property='FontSize' Value='12'/><Setter Property='TextWrapping' Value='Wrap'/><Setter Property='Margin' Value='0,5,0,0'/></Style>
+    <Style x:Key='Hint' TargetType='TextBlock'><Setter Property='Foreground' Value='#756B60'/><Setter Property='FontSize' Value='12'/><Setter Property='TextWrapping' Value='Wrap'/><Setter Property='Margin' Value='0,5,0,0'/></Style>
     <Style x:Key='PageTitle' TargetType='TextBlock'><Setter Property='FontSize' Value='24'/><Setter Property='FontWeight' Value='SemiBold'/><Setter Property='Foreground' Value='#353128'/></Style>
     <Style TargetType='Button'>
       <Setter Property='Background' Value='#EEEAE1'/><Setter Property='Foreground' Value='#514A40'/><Setter Property='BorderBrush' Value='Transparent'/><Setter Property='BorderThickness' Value='1'/><Setter Property='Padding' Value='16,9'/><Setter Property='Cursor' Value='Hand'/><Setter Property='FocusVisualStyle' Value='{x:Null}'/>
-      <Setter Property='Template'><Setter.Value><ControlTemplate TargetType='Button'><Border x:Name='chrome' CornerRadius='8' Background='{TemplateBinding Background}' BorderBrush='{TemplateBinding BorderBrush}' BorderThickness='{TemplateBinding BorderThickness}' Padding='{TemplateBinding Padding}'><ContentPresenter HorizontalAlignment='Center' VerticalAlignment='Center' RecognizesAccessKey='True'/></Border><ControlTemplate.Triggers><Trigger Property='IsMouseOver' Value='True'><Setter TargetName='chrome' Property='Opacity' Value='.82'/></Trigger><Trigger Property='IsPressed' Value='True'><Setter TargetName='chrome' Property='Opacity' Value='.65'/></Trigger><Trigger Property='IsKeyboardFocused' Value='True'><Setter TargetName='chrome' Property='BorderBrush' Value='#C9785B'/></Trigger><Trigger Property='IsEnabled' Value='False'><Setter Property='Opacity' Value='.4'/></Trigger></ControlTemplate.Triggers></ControlTemplate></Setter.Value></Setter>
+      <Setter Property='Template'><Setter.Value><ControlTemplate TargetType='Button'><Border x:Name='chrome' CornerRadius='8' Background='{TemplateBinding Background}' BorderBrush='{TemplateBinding BorderBrush}' BorderThickness='{TemplateBinding BorderThickness}' Padding='{TemplateBinding Padding}'><ContentPresenter HorizontalAlignment='Center' VerticalAlignment='Center' RecognizesAccessKey='True'/></Border><ControlTemplate.Triggers><Trigger Property='IsMouseOver' Value='True'><Setter TargetName='chrome' Property='Opacity' Value='.82'/></Trigger><Trigger Property='IsPressed' Value='True'><Setter TargetName='chrome' Property='Opacity' Value='.65'/></Trigger><Trigger Property='IsKeyboardFocused' Value='True'><Setter TargetName='chrome' Property='BorderBrush' Value='#C6613D'/></Trigger><Trigger Property='IsEnabled' Value='False'><Setter Property='Opacity' Value='.4'/></Trigger></ControlTemplate.Triggers></ControlTemplate></Setter.Value></Setter>
     </Style>
     <Style TargetType='CheckBox'><Setter Property='Foreground' Value='#3D3932'/>
-      <Setter Property='MinHeight' Value='42'/><Setter Property='HorizontalContentAlignment' Value='Stretch'/><Setter Property='Cursor' Value='Hand'/><Setter Property='FocusVisualStyle' Value='{x:Null}'/>
-      <Setter Property='Template'><Setter.Value><ControlTemplate TargetType='CheckBox'><Border x:Name='row' CornerRadius='7' Background='Transparent' BorderBrush='Transparent' BorderThickness='1' Padding='0,6'><Grid><ContentPresenter VerticalAlignment='Center' Margin='0,0,58,0' RecognizesAccessKey='True'/><Border x:Name='rail' Width='38' Height='22' CornerRadius='11' Background='#D6D0C5' HorizontalAlignment='Right' VerticalAlignment='Center'><Ellipse x:Name='knob' Width='16' Height='16' Fill='#FFFEFA' HorizontalAlignment='Left' Margin='3,0'/></Border></Grid></Border><ControlTemplate.Triggers><Trigger Property='IsChecked' Value='True'><Setter TargetName='rail' Property='Background' Value='#C9785B'/><Setter TargetName='knob' Property='HorizontalAlignment' Value='Right'/></Trigger><Trigger Property='IsMouseOver' Value='True'><Setter TargetName='row' Property='Background' Value='#F1EEE6'/></Trigger><Trigger Property='IsKeyboardFocused' Value='True'><Setter TargetName='row' Property='BorderBrush' Value='#C9785B'/></Trigger><Trigger Property='IsEnabled' Value='False'><Setter Property='Opacity' Value='.4'/></Trigger></ControlTemplate.Triggers></ControlTemplate></Setter.Value></Setter>
+      <Setter Property='MinHeight' Value='36'/><Setter Property='HorizontalContentAlignment' Value='Stretch'/><Setter Property='Cursor' Value='Hand'/><Setter Property='FocusVisualStyle' Value='{x:Null}'/>
+      <Setter Property='Template'><Setter.Value><ControlTemplate TargetType='CheckBox'><Border x:Name='row' CornerRadius='7' Background='Transparent' BorderBrush='Transparent' BorderThickness='1' Padding='0,6'><Grid><ContentPresenter VerticalAlignment='Center' Margin='0,0,58,0' RecognizesAccessKey='True'/><Border x:Name='rail' Width='38' Height='22' CornerRadius='11' Background='#D6D0C5' HorizontalAlignment='Right' VerticalAlignment='Center'><Ellipse x:Name='knob' Width='16' Height='16' Fill='#FFFEFA' HorizontalAlignment='Left' Margin='3,0'/></Border></Grid></Border><ControlTemplate.Triggers><Trigger Property='IsChecked' Value='True'><Setter TargetName='rail' Property='Background' Value='#C6613D'/><Setter TargetName='knob' Property='HorizontalAlignment' Value='Right'/></Trigger><Trigger Property='IsMouseOver' Value='True'><Setter TargetName='row' Property='Background' Value='#F1EEE6'/></Trigger><Trigger Property='IsKeyboardFocused' Value='True'><Setter TargetName='row' Property='BorderBrush' Value='#C6613D'/></Trigger><Trigger Property='IsEnabled' Value='False'><Setter Property='Opacity' Value='.4'/></Trigger></ControlTemplate.Triggers></ControlTemplate></Setter.Value></Setter>
     </Style>
     <Style x:Key='DayChip' TargetType='CheckBox'>
-      <Setter Property='Cursor' Value='Hand'/><Setter Property='Margin' Value='0,0,6,6'/><Setter Property='MinWidth' Value='49'/><Setter Property='FocusVisualStyle' Value='{x:Null}'/>
-      <Setter Property='Template'><Setter.Value><ControlTemplate TargetType='CheckBox'><Border x:Name='chip' Background='#F0EDE5' BorderBrush='Transparent' BorderThickness='1' CornerRadius='7' Padding='8,8'><ContentPresenter HorizontalAlignment='Center' VerticalAlignment='Center'/></Border><ControlTemplate.Triggers><Trigger Property='IsChecked' Value='True'><Setter TargetName='chip' Property='Background' Value='#EEDDD0'/><Setter Property='Foreground' Value='#8B5038'/></Trigger><Trigger Property='IsMouseOver' Value='True'><Setter TargetName='chip' Property='BorderBrush' Value='#D6BCAB'/></Trigger><Trigger Property='IsKeyboardFocused' Value='True'><Setter TargetName='chip' Property='BorderBrush' Value='#C9785B'/></Trigger></ControlTemplate.Triggers></ControlTemplate></Setter.Value></Setter>
+      <Setter Property='Cursor' Value='Hand'/><Setter Property='Margin' Value='0,0,4,6'/><Setter Property='MinWidth' Value='42'/><Setter Property='FocusVisualStyle' Value='{x:Null}'/>
+      <Setter Property='Template'><Setter.Value><ControlTemplate TargetType='CheckBox'><Border x:Name='chip' Background='#F0EDE5' BorderBrush='Transparent' BorderThickness='1' CornerRadius='7' Padding='5,8'><ContentPresenter HorizontalAlignment='Center' VerticalAlignment='Center'/></Border><ControlTemplate.Triggers><Trigger Property='IsChecked' Value='True'><Setter TargetName='chip' Property='Background' Value='#EEDDD0'/><Setter Property='Foreground' Value='#8B5038'/></Trigger><Trigger Property='IsMouseOver' Value='True'><Setter TargetName='chip' Property='BorderBrush' Value='#D6BCAB'/></Trigger><Trigger Property='IsKeyboardFocused' Value='True'><Setter TargetName='chip' Property='BorderBrush' Value='#C6613D'/></Trigger></ControlTemplate.Triggers></ControlTemplate></Setter.Value></Setter>
     </Style>
     <Style TargetType='TextBox'>
-      <Setter Property='Width' Value='86'/><Setter Property='Height' Value='36'/><Setter Property='Background' Value='#F0EDE5'/><Setter Property='BorderBrush' Value='Transparent'/><Setter Property='Foreground' Value='#3D3932'/><Setter Property='BorderThickness' Value='1'/><Setter Property='Padding' Value='10,7'/><Setter Property='HorizontalContentAlignment' Value='Center'/><Setter Property='VerticalContentAlignment' Value='Center'/><Setter Property='SelectionBrush' Value='#C9785B'/>
-      <Setter Property='Template'><Setter.Value><ControlTemplate TargetType='TextBox'><Border x:Name='field' Background='{TemplateBinding Background}' BorderBrush='{TemplateBinding BorderBrush}' BorderThickness='{TemplateBinding BorderThickness}' CornerRadius='8'><ScrollViewer x:Name='PART_ContentHost' Margin='0'/></Border><ControlTemplate.Triggers><Trigger Property='IsKeyboardFocused' Value='True'><Setter TargetName='field' Property='BorderBrush' Value='#C9785B'/><Setter TargetName='field' Property='Background' Value='#FFFEFA'/></Trigger><Trigger Property='IsEnabled' Value='False'><Setter Property='Opacity' Value='.45'/></Trigger></ControlTemplate.Triggers></ControlTemplate></Setter.Value></Setter>
+      <Setter Property='Width' Value='86'/><Setter Property='Height' Value='36'/><Setter Property='Background' Value='#F0EDE5'/><Setter Property='BorderBrush' Value='Transparent'/><Setter Property='Foreground' Value='#3D3932'/><Setter Property='BorderThickness' Value='1'/><Setter Property='Padding' Value='10,7'/><Setter Property='HorizontalContentAlignment' Value='Center'/><Setter Property='VerticalContentAlignment' Value='Center'/><Setter Property='SelectionBrush' Value='#C6613D'/>
+      <Setter Property='Template'><Setter.Value><ControlTemplate TargetType='TextBox'><Border x:Name='field' Background='{TemplateBinding Background}' BorderBrush='{TemplateBinding BorderBrush}' BorderThickness='{TemplateBinding BorderThickness}' CornerRadius='8'><ScrollViewer x:Name='PART_ContentHost' Margin='0'/></Border><ControlTemplate.Triggers><Trigger Property='IsKeyboardFocused' Value='True'><Setter TargetName='field' Property='BorderBrush' Value='#C6613D'/><Setter TargetName='field' Property='Background' Value='#FFFEFA'/></Trigger><Trigger Property='IsEnabled' Value='False'><Setter Property='Opacity' Value='.45'/></Trigger></ControlTemplate.Triggers></ControlTemplate></Setter.Value></Setter>
     </Style>
     <Style TargetType='ComboBoxItem'><Setter Property='Padding' Value='10,8'/><Setter Property='HorizontalContentAlignment' Value='Stretch'/><Setter Property='Template'><Setter.Value><ControlTemplate TargetType='ComboBoxItem'><Border x:Name='item' CornerRadius='6' Padding='{TemplateBinding Padding}' Background='Transparent'><ContentPresenter/></Border><ControlTemplate.Triggers><Trigger Property='IsHighlighted' Value='True'><Setter TargetName='item' Property='Background' Value='#F0ECE3'/></Trigger><Trigger Property='IsSelected' Value='True'><Setter TargetName='item' Property='Background' Value='#EEDDD0'/><Setter Property='Foreground' Value='#8B5038'/></Trigger></ControlTemplate.Triggers></ControlTemplate></Setter.Value></Setter></Style>
     <Style TargetType='ComboBox'><Setter Property='Foreground' Value='#3D3932'/>
       <Setter Property='MinWidth' Value='130'/><Setter Property='Height' Value='36'/><Setter Property='MaxDropDownHeight' Value='300'/><Setter Property='HorizontalContentAlignment' Value='Left'/><Setter Property='ScrollViewer.HorizontalScrollBarVisibility' Value='Disabled'/><Setter Property='ScrollViewer.VerticalScrollBarVisibility' Value='Auto'/>
       <Setter Property='Template'><Setter.Value><ControlTemplate TargetType='ComboBox'><Grid>
-        <ToggleButton Focusable='False' ClickMode='Press' IsChecked='{Binding IsDropDownOpen, Mode=TwoWay, RelativeSource={RelativeSource TemplatedParent}}'><ToggleButton.Template><ControlTemplate TargetType='ToggleButton'><Border x:Name='box' CornerRadius='8' BorderBrush='Transparent' BorderThickness='1' Background='#F0EDE5'><Path Data='M 0,0 L 4,4 L 8,0' Stroke='#81776B' StrokeThickness='1.4' HorizontalAlignment='Right' VerticalAlignment='Center' Margin='0,0,12,0'/></Border><ControlTemplate.Triggers><Trigger Property='IsMouseOver' Value='True'><Setter TargetName='box' Property='Background' Value='#EAE5DB'/></Trigger><Trigger Property='IsChecked' Value='True'><Setter TargetName='box' Property='BorderBrush' Value='#C9785B'/></Trigger></ControlTemplate.Triggers></ControlTemplate></ToggleButton.Template></ToggleButton>
+        <ToggleButton Focusable='False' ClickMode='Press' IsChecked='{Binding IsDropDownOpen, Mode=TwoWay, RelativeSource={RelativeSource TemplatedParent}}'><ToggleButton.Template><ControlTemplate TargetType='ToggleButton'><Border x:Name='box' CornerRadius='8' BorderBrush='Transparent' BorderThickness='1' Background='#F0EDE5'><Path Data='M 0,0 L 4,4 L 8,0' Stroke='#81776B' StrokeThickness='1.4' HorizontalAlignment='Right' VerticalAlignment='Center' Margin='0,0,12,0'/></Border><ControlTemplate.Triggers><Trigger Property='IsMouseOver' Value='True'><Setter TargetName='box' Property='Background' Value='#EAE5DB'/></Trigger><Trigger Property='IsChecked' Value='True'><Setter TargetName='box' Property='BorderBrush' Value='#C6613D'/></Trigger></ControlTemplate.Triggers></ControlTemplate></ToggleButton.Template></ToggleButton>
         <ContentPresenter IsHitTestVisible='False' Margin='12,0,32,0' VerticalAlignment='Center' Content='{TemplateBinding SelectionBoxItem}' ContentTemplate='{TemplateBinding SelectionBoxItemTemplate}'/>
         <Popup x:Name='PART_Popup' Placement='Bottom' AllowsTransparency='True' IsOpen='{TemplateBinding IsDropDownOpen}' Focusable='False' PopupAnimation='Fade'><Border Background='#FFFEFA' BorderBrush='#E0D9CD' BorderThickness='1' CornerRadius='9' Padding='5' Margin='0,4,0,0' MinWidth='{TemplateBinding ActualWidth}'><ScrollViewer MaxHeight='{TemplateBinding MaxDropDownHeight}' CanContentScroll='True' VerticalScrollBarVisibility='Auto' HorizontalScrollBarVisibility='Disabled'><ItemsPresenter KeyboardNavigation.DirectionalNavigation='Contained'/></ScrollViewer></Border></Popup>
         <Border x:Name='focusRing' CornerRadius='8' BorderBrush='Transparent' BorderThickness='1' IsHitTestVisible='False'/>
-      </Grid><ControlTemplate.Triggers><Trigger Property='IsKeyboardFocusWithin' Value='True'><Setter TargetName='focusRing' Property='BorderBrush' Value='#C9785B'/></Trigger><Trigger Property='IsEnabled' Value='False'><Setter Property='Opacity' Value='.4'/></Trigger></ControlTemplate.Triggers></ControlTemplate></Setter.Value></Setter>
+      </Grid><ControlTemplate.Triggers><Trigger Property='IsKeyboardFocusWithin' Value='True'><Setter TargetName='focusRing' Property='BorderBrush' Value='#C6613D'/></Trigger><Trigger Property='IsEnabled' Value='False'><Setter Property='Opacity' Value='.4'/></Trigger></ControlTemplate.Triggers></ControlTemplate></Setter.Value></Setter>
     </Style>
-    <Style TargetType='Slider'><Setter Property='Height' Value='28'/><Setter Property='IsMoveToPointEnabled' Value='True'/><Setter Property='Template'><Setter.Value><ControlTemplate TargetType='Slider'><Track x:Name='PART_Track' Height='22' VerticalAlignment='Center'><Track.DecreaseRepeatButton><RepeatButton Command='{x:Static Slider.DecreaseLarge}'><RepeatButton.Template><ControlTemplate TargetType='RepeatButton'><Border Height='4' CornerRadius='2' Background='#C9785B' VerticalAlignment='Center'/></ControlTemplate></RepeatButton.Template></RepeatButton></Track.DecreaseRepeatButton><Track.Thumb><Thumb Width='16' Height='16'><Thumb.Template><ControlTemplate TargetType='Thumb'><Ellipse Fill='#FFFEFA' Stroke='#C9785B' StrokeThickness='2'/></ControlTemplate></Thumb.Template></Thumb></Track.Thumb><Track.IncreaseRepeatButton><RepeatButton Command='{x:Static Slider.IncreaseLarge}'><RepeatButton.Template><ControlTemplate TargetType='RepeatButton'><Border Height='4' CornerRadius='2' Background='#E1DACE' VerticalAlignment='Center'/></ControlTemplate></RepeatButton.Template></RepeatButton></Track.IncreaseRepeatButton></Track></ControlTemplate></Setter.Value></Setter></Style>
+    " + SliderMarkup + @"
     <Style TargetType='ScrollBar'><Setter Property='Width' Value='8'/><Setter Property='Background' Value='Transparent'/><Setter Property='Template'><Setter.Value><ControlTemplate TargetType='ScrollBar'><Track x:Name='PART_Track' IsDirectionReversed='True' Orientation='{TemplateBinding Orientation}'><Track.DecreaseRepeatButton><RepeatButton Command='{x:Static ScrollBar.PageUpCommand}' Opacity='0' Focusable='False'/></Track.DecreaseRepeatButton><Track.Thumb><Thumb><Thumb.Template><ControlTemplate TargetType='Thumb'><Border x:Name='thumb' CornerRadius='3' Margin='1' Background='#D6CFC2'/><ControlTemplate.Triggers><Trigger Property='IsMouseOver' Value='True'><Setter TargetName='thumb' Property='Background' Value='#B9AE9C'/></Trigger></ControlTemplate.Triggers></ControlTemplate></Thumb.Template></Thumb></Track.Thumb><Track.IncreaseRepeatButton><RepeatButton Command='{x:Static ScrollBar.PageDownCommand}' Opacity='0' Focusable='False'/></Track.IncreaseRepeatButton></Track></ControlTemplate></Setter.Value></Setter></Style>
-    <Style TargetType='GroupBox'><Setter Property='Margin' Value='0,0,0,18'/><Setter Property='Template'><Setter.Value><ControlTemplate TargetType='GroupBox'><StackPanel><ContentPresenter ContentSource='Header' TextElement.FontSize='12' TextElement.Foreground='#8A8175' Margin='0,0,0,8'/><ContentPresenter/></StackPanel></ControlTemplate></Setter.Value></Setter></Style>
-    <Style TargetType='TabItem'><Setter Property='Margin' Value='10,2'/><Setter Property='Foreground' Value='#797063'/><Setter Property='Cursor' Value='Hand'/><Setter Property='FocusVisualStyle' Value='{x:Null}'/><Setter Property='Template'><Setter.Value><ControlTemplate TargetType='TabItem'><Border x:Name='nav' Background='Transparent' CornerRadius='8' BorderBrush='Transparent' BorderThickness='1' Padding='14,12'><ContentPresenter x:Name='navLabel' ContentSource='Header' VerticalAlignment='Center'/></Border><ControlTemplate.Triggers><Trigger Property='IsSelected' Value='True'><Setter TargetName='nav' Property='Background' Value='#E6DFD3'/><Setter Property='Foreground' Value='#4F4233'/><Setter TargetName='navLabel' Property='TextElement.FontWeight' Value='SemiBold'/></Trigger><Trigger Property='IsMouseOver' Value='True'><Setter TargetName='nav' Property='BorderBrush' Value='#D9D0C0'/></Trigger><Trigger Property='IsKeyboardFocused' Value='True'><Setter TargetName='nav' Property='BorderBrush' Value='#C9785B'/></Trigger></ControlTemplate.Triggers></ControlTemplate></Setter.Value></Setter></Style>
-    <Style TargetType='TabControl'><Setter Property='Template'><Setter.Value><ControlTemplate TargetType='TabControl'><Grid><Grid.ColumnDefinitions><ColumnDefinition Width='148'/><ColumnDefinition/></Grid.ColumnDefinitions><Border Background='#F0EDE5' Padding='0,16,0,0'><StackPanel IsItemsHost='True' KeyboardNavigation.TabNavigation='Once'/></Border><ContentPresenter x:Name='PART_SelectedContentHost' Grid.Column='1' ContentSource='SelectedContent' Margin='0'/></Grid></ControlTemplate></Setter.Value></Setter></Style>
+    <Style TargetType='GroupBox'>
+      <Setter Property='Margin' Value='0,0,0,14'/>
+      <Setter Property='Template'><Setter.Value><ControlTemplate TargetType='GroupBox'>
+        <Border CornerRadius='15' Background='#FFFEFA' BorderBrush='#E9E2D8' BorderThickness='1' Padding='17,12,17,10'>
+          <StackPanel><TextBlock Text='{TemplateBinding Header}' FontWeight='SemiBold' Foreground='#935035' Margin='0,0,0,6'/><ContentPresenter/></StackPanel>
+        </Border>
+      </ControlTemplate></Setter.Value></Setter>
+    </Style>
+    <Style TargetType='TabItem'>
+      <Setter Property='Foreground' Value='#403933'/><Setter Property='Cursor' Value='Hand'/>
+      <Setter Property='Template'><Setter.Value><ControlTemplate TargetType='TabItem'>
+        <Border x:Name='nav' Background='Transparent' CornerRadius='10' BorderBrush='Transparent' BorderThickness='1' Padding='4,9'>
+          <ContentPresenter x:Name='navLabel' ContentSource='Header' HorizontalAlignment='Center' VerticalAlignment='Center'/>
+        </Border><ControlTemplate.Triggers>
+          <Trigger Property='IsSelected' Value='True'><Setter TargetName='nav' Property='Background' Value='#FFFEFA'/><Setter TargetName='nav' Property='BorderBrush' Value='#E5DBCD'/><Setter TargetName='navLabel' Property='TextElement.Foreground' Value='#A44424'/><Setter TargetName='navLabel' Property='TextElement.FontWeight' Value='SemiBold'/></Trigger>
+          <Trigger Property='IsMouseOver' Value='True'><Setter TargetName='navLabel' Property='TextElement.Foreground' Value='#B34726'/></Trigger>
+          <Trigger Property='IsKeyboardFocused' Value='True'><Setter TargetName='nav' Property='BorderBrush' Value='#C6613D'/></Trigger>
+        </ControlTemplate.Triggers>
+      </ControlTemplate></Setter.Value></Setter>
+    </Style>
+    <Style TargetType='TabControl'><Setter Property='Template'><Setter.Value><ControlTemplate TargetType='TabControl'>
+      <Grid><Grid.RowDefinitions><RowDefinition Height='Auto'/><RowDefinition/></Grid.RowDefinitions>
+        <Border Background='#EEE9E0' Padding='3' CornerRadius='12' Margin='0,0,8,16'><UniformGrid Rows='1' IsItemsHost='True' KeyboardNavigation.TabNavigation='Once'/></Border>
+        <ContentPresenter x:Name='PART_SelectedContentHost' Grid.Row='1' ContentSource='SelectedContent'/>
+      </Grid>
+    </ControlTemplate></Setter.Value></Setter></Style>
     <Style TargetType='Expander'><Setter Property='Margin' Value='0,6,0,10'/><Setter Property='Template'><Setter.Value><ControlTemplate TargetType='Expander'><StackPanel><ToggleButton IsChecked='{Binding IsExpanded, Mode=TwoWay, RelativeSource={RelativeSource TemplatedParent}}' Content='{TemplateBinding Header}' Cursor='Hand'><ToggleButton.Template><ControlTemplate TargetType='ToggleButton'><Border Background='Transparent' Padding='0,10'><Grid><ContentPresenter Margin='0,0,20,0'/><Path x:Name='arrow' Data='M 0,0 L 4,4 L 0,8' Stroke='#8A8175' StrokeThickness='1.3' HorizontalAlignment='Right' VerticalAlignment='Center'/></Grid></Border><ControlTemplate.Triggers><Trigger Property='IsChecked' Value='True'><Setter TargetName='arrow' Property='Data' Value='M 0,0 L 4,4 L 8,0'/></Trigger></ControlTemplate.Triggers></ControlTemplate></ToggleButton.Template></ToggleButton><ContentPresenter x:Name='content' Visibility='Collapsed' Margin='0,4,0,4'/></StackPanel><ControlTemplate.Triggers><Trigger Property='IsExpanded' Value='True'><Setter TargetName='content' Property='Visibility' Value='Visible'/></Trigger></ControlTemplate.Triggers></ControlTemplate></Setter.Value></Setter></Style>
     <Style x:Key='PageScroll' TargetType='ScrollViewer'><Setter Property='Template'><Setter.Value><ControlTemplate TargetType='ScrollViewer'><Grid><Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width='8'/></Grid.ColumnDefinitions><ScrollContentPresenter x:Name='PART_ScrollContentPresenter' CanContentScroll='{TemplateBinding CanContentScroll}' Content='{TemplateBinding Content}' ContentTemplate='{TemplateBinding ContentTemplate}'/><ScrollBar x:Name='PART_VerticalScrollBar' Grid.Column='1' Width='6' Orientation='Vertical' Minimum='0' Maximum='{TemplateBinding ScrollableHeight}' ViewportSize='{TemplateBinding ViewportHeight}' Value='{Binding VerticalOffset, RelativeSource={RelativeSource TemplatedParent}, Mode=OneWay}' Visibility='{TemplateBinding ComputedVerticalScrollBarVisibility}'/></Grid></ControlTemplate></Setter.Value></Setter></Style>
   </Grid.Resources>
   <Grid.RowDefinitions><RowDefinition Height='56'/><RowDefinition/><RowDefinition Height='Auto'/></Grid.RowDefinitions>
-  <Border x:Name='titleBar' Background='#FAF9F5' Padding='22,0,12,0' BorderBrush='#ECE7DC' BorderThickness='0,0,0,1'><Grid><StackPanel Orientation='Horizontal' VerticalAlignment='Center'><Border Width='25' Height='25' CornerRadius='7' Background='#C9785B' Margin='0,0,10,0'><TextBlock Text='B' Foreground='#FFFEFA' FontFamily='Georgia' FontSize='18' FontWeight='Bold' HorizontalAlignment='Center'/></Border><TextBlock Text='BoneUp' FontSize='15' FontWeight='SemiBold'/><TextBlock Text=' /  设置' Foreground='#9A9082' Margin='7,0,0,0'/></StackPanel><StackPanel Orientation='Horizontal' HorizontalAlignment='Right' VerticalAlignment='Center'><Button x:Name='minimizeWindow' Content='−' Background='Transparent' Padding='12,5' ToolTip='最小化'/><Button x:Name='closeWindow' Content='×' Background='Transparent' FontSize='18' Padding='12,3' ToolTip='关闭'/></StackPanel></Grid></Border>
-  <TabControl x:Name='tabs' Grid.Row='1'>
-    <TabItem Header='猫咪与声音'><ScrollViewer Style='{StaticResource PageScroll}' VerticalScrollBarVisibility='Auto' HorizontalScrollBarVisibility='Disabled'><StackPanel Margin='30,24,30,10' TextElement.FontWeight='Normal'>
-      <StackPanel Margin='0,0,0,20'><TextBlock Text='猫咪与声音' Style='{StaticResource PageTitle}'/><TextBlock Text='一点个性，安静陪伴。' Style='{StaticResource Hint}'/></StackPanel>
-      <GroupBox Header='外观'><StackPanel><CheckBox x:Name='catEnabled' Content='显示桌面猫咪'/><Grid Margin='0,10,0,0'><Grid.ColumnDefinitions><ColumnDefinition Width='188'/><ColumnDefinition Width='22'/><ColumnDefinition/></Grid.ColumnDefinitions>
-        <Border Background='#F0EDE5' CornerRadius='12' Padding='6'><Canvas x:Name='skinPreview' Width='176' Height='180' ClipToBounds='True' IsHitTestVisible='False'/></Border>
-        <StackPanel Grid.Column='2' VerticalAlignment='Center'><TextBlock Text='毛色' Foreground='#8A8175' FontSize='12' Margin='0,0,0,6'/><ComboBox x:Name='breed'/><TextBlock Text='大小' Foreground='#8A8175' FontSize='12' Margin='0,12,0,6'/><ComboBox x:Name='scale'/><TextBlock x:Name='skinPreviewName' Foreground='#8A8175' FontSize='12' TextWrapping='Wrap' Margin='0,12,0,0'/><TextBlock Text='切换查看，保存后应用。' Style='{StaticResource Hint}'/></StackPanel>
-      </Grid></StackPanel></GroupBox>
-      <GroupBox Header='互动'><StackPanel><CheckBox x:Name='inputSync' Content='跟随键盘和鼠标'/><CheckBox x:Name='keyNames' Content='显示漂浮键名'/><TextBlock Text='共享屏幕时，可以关闭键名。' Style='{StaticResource Hint}'/></StackPanel></GroupBox>
-      <GroupBox Header='声音'><StackPanel><CheckBox x:Name='focus' Content='专注模式 · 静音，不弹气泡'/><CheckBox x:Name='sound' Content='播放音效'/><Grid Margin='0,8,0,0'><Grid.ColumnDefinitions><ColumnDefinition Width='70'/><ColumnDefinition/><ColumnDefinition Width='46'/></Grid.ColumnDefinitions><TextBlock Text='音量'/><Slider x:Name='volume' Grid.Column='1' Minimum='0' Maximum='1'/><TextBlock Grid.Column='2' HorizontalAlignment='Right' Foreground='#8A8175' Text='{Binding Value, ElementName=volume, StringFormat={}{0:P0}}'/></Grid></StackPanel></GroupBox>
+  <Border x:Name='titleBar' Background='#FAF9F5' Padding='22,0,12,0' BorderBrush='#ECE7DC' BorderThickness='0,0,0,1'><Grid><StackPanel Orientation='Horizontal' VerticalAlignment='Center'><Border Width='25' Height='25' CornerRadius='7' Background='#C6613D' Margin='0,0,10,0'><Viewbox Margin='4'><Path Fill='#FFFAF0' Data='M 1,8 L 1,1 Q 1,0 2,0 L 7,4 Q 10,3 13,4 L 18,0 Q 19,0 19,1 L 19,8 C 23,20 -3,20 1,8 Z M 5,9 A 1.45,1.8 0 1 0 7.9,9 A 1.45,1.8 0 1 0 5,9 M 12,9 A 1.45,1.8 0 1 0 14.9,9 A 1.45,1.8 0 1 0 12,9'/></Viewbox></Border><TextBlock Text='BoneUp' FontSize='15' FontWeight='SemiBold'/><TextBlock Text='设置' Foreground='#9A9082' Margin='12,0,0,0'/></StackPanel><StackPanel Orientation='Horizontal' HorizontalAlignment='Right' VerticalAlignment='Center'><Button x:Name='minimizeWindow' Content='−' Background='Transparent' Padding='12,5' ToolTip='最小化'/><Button x:Name='closeWindow' Content='×' Background='Transparent' FontSize='18' Padding='12,3' ToolTip='关闭'/></StackPanel></Grid></Border>
+  <Grid Grid.Row='1' Margin='24,20,16,2'>
+    <Grid.ColumnDefinitions><ColumnDefinition Width='270'/><ColumnDefinition Width='22'/><ColumnDefinition/></Grid.ColumnDefinitions>
+    <ScrollViewer VerticalScrollBarVisibility='Auto' HorizontalScrollBarVisibility='Disabled' Style='{StaticResource PageScroll}'>
+      <StackPanel>
+        <Border Background='#F2E8D9' CornerRadius='19' Padding='0,6,0,18'>
+          <StackPanel>
+            <Grid Height='218'>
+              <Ellipse Width='184' Height='184' Fill='#FAF4E9'/>
+              <Path Fill='#D28B60' Data='M 0,8 Q 7,7 8,0 Q 9,7 16,8 Q 9,9 8,16 Q 7,9 0,8 Z' HorizontalAlignment='Left' VerticalAlignment='Top' Margin='38,67,0,0'/>
+              <Path Fill='#8E9E78' Data='M 0,6 Q 5,5 6,0 Q 7,5 12,6 Q 7,7 6,12 Q 5,7 0,6 Z' HorizontalAlignment='Right' VerticalAlignment='Top' Margin='0,39,41,0'/>
+              <Canvas x:Name='skinPreview' Width='250' Height='218' IsHitTestVisible='False'/>
+            </Grid>
+            <TextBlock x:Name='skinPreviewName' HorizontalAlignment='Center' FontSize='19' FontWeight='SemiBold'/>
+            <TextBlock Text='保存设置后换班' HorizontalAlignment='Center' Style='{StaticResource Hint}'/>
+          </StackPanel>
+        </Border>
+        <TextBlock Text='选择搭档' FontWeight='SemiBold' Margin='3,16,0,6'/>
+        <UniformGrid x:Name='coats' Rows='1' Columns='2'/>
+        <ComboBox x:Name='breed' Visibility='Collapsed'/>
+      </StackPanel>
+    </ScrollViewer>
+    <TabControl x:Name='tabs' Grid.Column='2'>
+    <TabItem Header='桌面猫咪'><ScrollViewer Style='{StaticResource PageScroll}' VerticalScrollBarVisibility='Auto' HorizontalScrollBarVisibility='Disabled'><StackPanel>
+      <GroupBox Header='外观'><StackPanel><CheckBox x:Name='catEnabled' Content='显示桌面猫咪'/>
+        <DockPanel Margin='0,5,0,4'><TextBlock Text='猫咪大小'/><ComboBox x:Name='scale' HorizontalAlignment='Right'/></DockPanel>
+      </StackPanel></GroupBox>
+      <GroupBox Header='互动'><StackPanel><CheckBox x:Name='inputSync' Content='跟随键盘和鼠标'/><CheckBox x:Name='keyNames' Content='显示漂浮键名'/><TextBlock Text='共享屏幕时可关闭键名。' Style='{StaticResource Hint}'/></StackPanel></GroupBox>
+      <GroupBox Header='声音'><StackPanel><CheckBox x:Name='focus' Content='专注模式（静音并隐藏气泡）'/><CheckBox x:Name='sound' Content='播放音效'/><Grid Margin='0,8,0,0'><Grid.ColumnDefinitions><ColumnDefinition Width='70'/><ColumnDefinition/><ColumnDefinition Width='46'/></Grid.ColumnDefinitions><TextBlock Text='音量'/><Slider x:Name='volume' Grid.Column='1' Minimum='0' Maximum='1'/><TextBlock Grid.Column='2' HorizontalAlignment='Right' Foreground='#8A8175' Text='{Binding Value, ElementName=volume, StringFormat={}{0:P0}}'/></Grid></StackPanel></GroupBox>
     </StackPanel></ScrollViewer></TabItem>
-    <TabItem Header='作息与提醒'><ScrollViewer Style='{StaticResource PageScroll}' VerticalScrollBarVisibility='Auto' HorizontalScrollBarVisibility='Disabled'><StackPanel Margin='30,24,30,10' TextElement.FontWeight='Normal'>
-      <StackPanel Margin='0,0,0,20'><TextBlock Text='作息与提醒' Style='{StaticResource PageTitle}'/><TextBlock Text='留一点时间，起来动一动。' Style='{StaticResource Hint}'/></StackPanel>
+    <TabItem Header='作息与提醒'><ScrollViewer Style='{StaticResource PageScroll}' VerticalScrollBarVisibility='Auto' HorizontalScrollBarVisibility='Disabled'><StackPanel Margin='0' TextElement.FontWeight='Normal'>
       <GroupBox Header='提醒节奏'><Grid><Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width='86'/><ColumnDefinition Width='42'/></Grid.ColumnDefinitions><Grid.RowDefinitions><RowDefinition Height='46'/><RowDefinition Height='46'/></Grid.RowDefinitions><TextBlock Text='每隔多久提醒'/><TextBox x:Name='interval' Grid.Column='1'/><TextBlock Grid.Column='2' Text='分钟' Foreground='#8A8175' HorizontalAlignment='Right'/><TextBlock Grid.Row='1' Text='离开多久计为活动'/><TextBox x:Name='awayMin' Grid.Row='1' Grid.Column='1'/><TextBlock Grid.Row='1' Grid.Column='2' Text='分钟' Foreground='#8A8175' HorizontalAlignment='Right'/></Grid></GroupBox>
-      <GroupBox Header='固定作息'><StackPanel><CheckBox x:Name='schedule' Content='按固定时间表提醒'/><TextBlock Text='关闭后，可以在「更多选项」中开始任务模式。' Style='{StaticResource Hint}'/><Grid Margin='0,14,0,0'><Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width='86'/></Grid.ColumnDefinitions><Grid.RowDefinitions><RowDefinition Height='40'/><RowDefinition Height='40'/><RowDefinition Height='40'/><RowDefinition Height='40'/><RowDefinition Height='40'/></Grid.RowDefinitions><TextBlock Text='上班'/><TextBox x:Name='morningFirst' Grid.Column='1'/><TextBlock Grid.Row='1' Text='午饭'/><TextBox x:Name='lunch' Grid.Row='1' Grid.Column='1'/><TextBlock Grid.Row='2' Text='午睡'/><TextBox x:Name='sleep' Grid.Row='2' Grid.Column='1'/><TextBlock Grid.Row='3' Text='下午开始'/><TextBox x:Name='wake' Grid.Row='3' Grid.Column='1'/><TextBlock Grid.Row='4' Text='下班'/><TextBox x:Name='offWork' Grid.Row='4' Grid.Column='1'/></Grid></StackPanel></GroupBox>
+      <GroupBox Header='固定作息'><StackPanel><CheckBox x:Name='schedule' Content='按固定时间表提醒'/><TextBlock Text='关闭后，可以在「更多选项」中开始任务模式。' Style='{StaticResource Hint}'/><UniformGrid Columns='5' Margin='-3,12,-3,4'>
+        <StackPanel Margin='3,0'><TextBlock Text='上班' HorizontalAlignment='Center' Margin='0,0,0,6'/><TextBox x:Name='morningFirst' Width='Auto' Padding='2,6'/></StackPanel>
+        <StackPanel Margin='3,0'><TextBlock Text='午饭' HorizontalAlignment='Center' Margin='0,0,0,6'/><TextBox x:Name='lunch' Width='Auto' Padding='2,6'/></StackPanel>
+        <StackPanel Margin='3,0'><TextBlock Text='午睡' HorizontalAlignment='Center' Margin='0,0,0,6'/><TextBox x:Name='sleep' Width='Auto' Padding='2,6'/></StackPanel>
+        <StackPanel Margin='3,0'><TextBlock Text='下午开始' HorizontalAlignment='Center' Margin='0,0,0,6'/><TextBox x:Name='wake' Width='Auto' Padding='2,6'/></StackPanel>
+        <StackPanel Margin='3,0'><TextBlock Text='下班' HorizontalAlignment='Center' Margin='0,0,0,6'/><TextBox x:Name='offWork' Width='Auto' Padding='2,6'/></StackPanel>
+      </UniformGrid></StackPanel></GroupBox>
       <GroupBox Header='工作日'><WrapPanel x:Name='days'/></GroupBox>
     </StackPanel></ScrollViewer></TabItem>
-    <TabItem Header='更多选项'><ScrollViewer Style='{StaticResource PageScroll}' VerticalScrollBarVisibility='Auto' HorizontalScrollBarVisibility='Disabled'><StackPanel Margin='30,24,30,10' TextElement.FontWeight='Normal'>
-      <StackPanel Margin='0,0,0,24'><TextBlock Text='更多选项' Style='{StaticResource PageTitle}'/><TextBlock Text='偶尔需要，也容易找到。' Style='{StaticResource Hint}'/></StackPanel>
+    <TabItem Header='更多选项'><ScrollViewer Style='{StaticResource PageScroll}' VerticalScrollBarVisibility='Auto' HorizontalScrollBarVisibility='Disabled'><StackPanel Margin='0' TextElement.FontWeight='Normal'>
       <GroupBox Header='临时安排'><StackPanel><Border Background='#F0EDE5' CornerRadius='8' Padding='12,10' Margin='0,0,0,14'><TextBlock x:Name='todayStatus' TextWrapping='Wrap' Foreground='#716758'/></Border><TextBlock Text='这里的安排立即生效，无需保存。' Style='{StaticResource Hint}' Margin='0,0,0,12'/><Grid><Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width='Auto'/></Grid.ColumnDefinitions><ComboBox x:Name='taskInterval' Margin='0,0,10,0'/><Button x:Name='taskToggle' Grid.Column='1'/></Grid><Grid Margin='0,14,0,10'><Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width='86'/><ColumnDefinition Width='Auto'/><ColumnDefinition Width='Auto'/></Grid.ColumnDefinitions><TextBlock Text='加班到'/><TextBox x:Name='overtimeUntil' Grid.Column='1'/><Button x:Name='overtimeSet' Grid.Column='2' Content='确定' Margin='8,0,0,0' Padding='12,7'/><Button x:Name='overtimeCancel' Grid.Column='3' Content='取消加班' Background='Transparent' Padding='10,7' Margin='4,0,0,0'/></Grid><Button x:Name='todayToggle' HorizontalAlignment='Left' Background='Transparent' Padding='0,8' Foreground='#AC6347'/><Expander Header='今日安排'><TextBlock x:Name='todayPlan' TextWrapping='Wrap' Foreground='#81776B' LineHeight='26'/></Expander></StackPanel></GroupBox>
       <GroupBox Header='启动'><CheckBox x:Name='login' Content='开机自动启动'/></GroupBox>
       <Expander Header='动画预览与其他'><StackPanel><Grid Margin='0,6,0,0'><Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width='Auto'/></Grid.ColumnDefinitions><ComboBox x:Name='previewKind' Margin='0,0,10,0'/><Button x:Name='preview' Grid.Column='1' Content='预览'/></Grid><TextBlock Text='先显示猫咪再预览，播放后会自动恢复。' Style='{StaticResource Hint}'/><WrapPanel Margin='0,12,0,0'><Button x:Name='screenOff' Content='现在熄屏' Background='Transparent' Foreground='#81776B' Padding='0,8' Margin='0,0,24,0'/></WrapPanel></StackPanel></Expander>
     </StackPanel></ScrollViewer></TabItem>
   </TabControl>
-  <Border Grid.Row='2' Background='#FAF9F5' BorderBrush='#ECE7DC' BorderThickness='0,1,0,0' Padding='22,16'><StackPanel><TextBlock x:Name='error' Foreground='#AF593D' TextWrapping='Wrap' Margin='148,0,0,6'><TextBlock.Style><Style TargetType='TextBlock'><Style.Triggers><Trigger Property='Text' Value=''><Setter Property='Visibility' Value='Collapsed'/></Trigger></Style.Triggers></Style></TextBlock.Style></TextBlock><DockPanel><Button x:Name='reset' Content='恢复默认' DockPanel.Dock='Left' Background='Transparent' Foreground='#8A8175' Padding='8,9'/><StackPanel Orientation='Horizontal' HorizontalAlignment='Right'><Button x:Name='cancel' Content='取消' IsCancel='True' Background='Transparent' Margin='0,0,12,0'/><Button x:Name='save' Content='保存设置' IsDefault='True' Background='#C9785B' Foreground='#FFFEFA' Padding='23,9'/></StackPanel></DockPanel></StackPanel></Border>
+  </Grid>
+  <Border Grid.Row='2' Background='#FAF9F5' BorderBrush='#ECE7DC' BorderThickness='0,1,0,0' Padding='22,12'><StackPanel><TextBlock x:Name='error' Foreground='#AF593D' TextWrapping='Wrap' Margin='148,0,0,6'><TextBlock.Style><Style TargetType='TextBlock'><Style.Triggers><Trigger Property='Text' Value=''><Setter Property='Visibility' Value='Collapsed'/></Trigger></Style.Triggers></Style></TextBlock.Style></TextBlock><DockPanel><Button x:Name='reset' Content='恢复默认' DockPanel.Dock='Left' Background='Transparent' Foreground='#8A8175' Padding='8,9'/><StackPanel Orientation='Horizontal' HorizontalAlignment='Right'><Button x:Name='cancel' Content='取消' IsCancel='True' Background='Transparent' Margin='0,0,12,0'/><Button x:Name='save' Content='保存设置' IsDefault='True' Background='#C6613D' Foreground='#FFFEFA' Padding='23,9'/></StackPanel></DockPanel></StackPanel></Border>
   <StackPanel Visibility='Collapsed'><CheckBox x:Name='voice'/><TextBox x:Name='morningLast'/><TextBox x:Name='snooze'/><TextBox x:Name='autoClose'/></StackPanel>
 </Grid>
 ";
+
+        static Style quickSlider;
+        public static Style QuickSlider() {
+            if(quickSlider==null) {
+                quickSlider=(Style)XamlReader.Parse(SliderMarkup.Replace("<Style ","<Style xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' xmlns:x='http://schemas.microsoft.com/winfx/2006/xaml' "));
+            }
+            return quickSlider;
+        }
 
         static readonly string[] DayNames = { "周日", "周一", "周二", "周三", "周四", "周五", "周六" };
 
@@ -1004,8 +1008,8 @@ float4 main(float2 uv : TEXCOORD) : COLOR
             w.Title = "BoneUp 设置";
             w.Background = new SolidColorBrush(Color.FromRgb(250,249,245));w.Foreground = new SolidColorBrush(Color.FromRgb(20,20,19));
             w.Content = root;
-            w.Width=760;w.Height=Math.Min(740,SystemParameters.WorkArea.Height-48);
-            w.MinWidth=660;w.MinHeight=Math.Min(500,w.Height);w.ResizeMode=ResizeMode.CanResize;
+            w.Width=Math.Min(812,SystemParameters.WorkArea.Width);w.Height=Math.Min(670,SystemParameters.WorkArea.Height-36);
+            w.MinWidth=Math.Min(736,w.Width);w.MinHeight=Math.Min(500,w.Height);w.ResizeMode=ResizeMode.CanResize;
             w.WindowStyle=WindowStyle.None;
             System.Windows.Shell.WindowChrome.SetWindowChrome(w,new System.Windows.Shell.WindowChrome {CaptionHeight=0,ResizeBorderThickness=new Thickness(6),GlassFrameThickness=new Thickness(0),CornerRadius=new CornerRadius(10),UseAeroCaptionButtons=false});
             T<Button>(root,"closeWindow").Click+=delegate {w.Close();};
@@ -1038,11 +1042,28 @@ float4 main(float2 uv : TEXCOORD) : COLOR
             preview.SelectedIndex=0;
             // A separate, silent simulation renders only on selection changes; no hooks or timer.
             var skinSim=new CatSim();skinSim.InitScene("work");skinSim.Active=true;skinSim.InputSync=false;skinSim.Focus=true;skinSim.HourMs=36000000;
-            var skinBody=new FluidPetView {Sim=skinSim,Unit=4.5,Width=252,Height=225,HorizontalAlignment=HorizontalAlignment.Left,VerticalAlignment=VerticalAlignment.Top,RenderTransform=new TranslateTransform(-45,-18)};
-            var skinArms=new FluidPetView {Sim=skinSim,Unit=4.5,Width=252,Height=225,HorizontalAlignment=HorizontalAlignment.Left,VerticalAlignment=VerticalAlignment.Top,Arms=true,HideDesk=true,RenderTransform=new TranslateTransform(-45,-18)};
+            var skinBody=new FluidPetView {Sim=skinSim,HideBlink=true,Unit=4.55,Width=255,Height=228,HorizontalAlignment=HorizontalAlignment.Left,VerticalAlignment=VerticalAlignment.Top,RenderTransform=new TranslateTransform(0,-13)};
+            var skinArms=new FluidPetView {Sim=skinSim,Unit=4.55,Width=255,Height=228,HorizontalAlignment=HorizontalAlignment.Left,VerticalAlignment=VerticalAlignment.Top,Arms=true,HideDesk=false,RenderTransform=new TranslateTransform(0,-13)};
             T<Canvas>(root,"skinPreview").Children.Add(skinBody);T<Canvas>(root,"skinPreview").Children.Add(skinArms);
+            var coats=T<System.Windows.Controls.Primitives.UniformGrid>(root,"coats");
+            foreach(ComboBoxItem option in breed.Items) {
+                var swatch=new Button{ToolTip=option.Content,Padding=new Thickness(0),Height=96,Margin=new Thickness(3),Tag=option};
+                System.Windows.Automation.AutomationProperties.SetName(swatch,(string)option.Content);
+                var card=new StackPanel {HorizontalAlignment=HorizontalAlignment.Center};
+                var icon=FluidPetView.Portrait((string)option.Tag);icon.Width=58;icon.Height=55;
+                card.Children.Add(icon);
+                card.Children.Add(new TextBlock {Text=(string)option.Content,FontSize=13,Margin=new Thickness(0,4,0,0),HorizontalAlignment=HorizontalAlignment.Center});
+                swatch.Content=card;
+                swatch.Click+=delegate {breed.SelectedItem=swatch.Tag;};
+                coats.Children.Add(swatch);
+            }
             breed.SelectionChanged+=delegate {
                 ComboBoxItem item=breed.SelectedItem as ComboBoxItem;if(item==null)return;
+                foreach(Button swatch in coats.Children) {
+                    bool chosen=swatch.Tag==item;
+                    swatch.Background=chosen?new SolidColorBrush(Color.FromRgb(251,229,213)):Brushes.Transparent;
+                    swatch.BorderBrush=chosen?new SolidColorBrush(Color.FromRgb(202,100,65)):Brushes.Transparent;
+                }
                 skinSim.Gender=(string)item.Tag;skinSim.Frame();skinBody.InvalidateVisual();skinArms.InvalidateVisual();
                 T<TextBlock>(root,"skinPreviewName").Text=(string)item.Content;
             };
@@ -1166,16 +1187,16 @@ float4 main(float2 uv : TEXCOORD) : COLOR
 
     public class StatsWindow
     {
-        static readonly Brush Surface = Solid(0xFA, 0xF9, 0xF5), Card = Solid(0xF0, 0xEE, 0xE6), Grid_ = Solid(0xD8, 0xD4, 0xC8);
+        static readonly Brush Surface = Solid(250,249,245), Card = Solid(255,254,251), Grid_ = Solid(231,225,214);
         static readonly Brush Ink = Solid(0x14, 0x14, 0x13), Muted = Solid(0x7A, 0x78, 0x70);
-        static readonly Brush SitFill = Solid(0xD9, 0x77, 0x57), ActiveFill = Solid(0x78, 0x86, 0x67), Hit = Solid(0xFF, 0xFF, 0xFF, 0x00);
+        static readonly Brush SitFill = Solid(211,108,72), ActiveFill = Solid(93,137,110), Hit = Solid(0xFF, 0xFF, 0xFF, 0x00);
         static readonly string[] Week = { "周日", "周一", "周二", "周三", "周四", "周五", "周六" };
-        const double ChartW = 436, ChartH = 96, AxisW = 30;
+        const double ChartW = 492, ChartH = 108, AxisW = 30;
 
         readonly Dictionary<string, DayStats> history;
         readonly int interval, awayMinutes;
         readonly bool catEnabled;
-        readonly StackPanel root = new StackPanel { Margin = new Thickness(18, 14, 18, 16), Width = 436 };
+        readonly StackPanel root = new StackPanel { Margin = new Thickness(23, 16, 23, 20), Width = 524 };
         StatsMode mode = StatsMode.Day;
         DateTime day = DateTime.Today; // any date inside the period on screen
 
@@ -1191,7 +1212,7 @@ float4 main(float2 uv : TEXCOORD) : COLOR
             this.history = history; this.interval = interval; this.awayMinutes = awayMinutes; this.catEnabled = catEnabled;
         }
 
-        public static Window Open(string assetsDir, Dictionary<string, DayStats> history, int interval, int awayMinutes, bool catEnabled, DateTime? show = null, StatsMode startMode = StatsMode.Day)
+        public static Window Open(string assetsDir, Dictionary<string, DayStats> history, int interval, int awayMinutes, bool catEnabled, DateTime? show = null, StatsMode startMode = StatsMode.Day, string coat = "lion")
         {
             StatsWindow s = new StatsWindow(history, interval, awayMinutes, catEnabled);
             s.mode = startMode;
@@ -1199,9 +1220,23 @@ float4 main(float2 uv : TEXCOORD) : COLOR
             s.Render();
             Window w = new Window();
             w.Title = "BoneUp 总结";
-            w.Content = s.root;
+            var shell=new DockPanel{Background=Surface};
+            var titleBar=new DockPanel {Background=Surface,Margin=new Thickness(20,12,16,0)};
+            var close=new Button {Content="×",FontSize=20,Background=Brushes.Transparent,Foreground=Ink,
+                BorderThickness=new Thickness(0),Cursor=Cursors.Hand,Width=32,Height=32,ToolTip="关闭"};
+            close.Click+=delegate{w.Close();};DockPanel.SetDock(close,Dock.Right);titleBar.Children.Add(close);
+            var icon=FluidPetView.Portrait(CatDef.Resolve(coat));titleBar.Children.Add(icon);
+            var name=Text("活动总结",18,Ink,true);name.Margin=new Thickness(10,0,0,0);titleBar.Children.Add(name);
+            titleBar.MouseLeftButtonDown+=delegate(object sender,MouseButtonEventArgs e){if(e.LeftButton==MouseButtonState.Pressed)w.DragMove();};
+            DockPanel.SetDock(titleBar,Dock.Top);shell.Children.Add(titleBar);
+            shell.Children.Add(new ScrollViewer{Content=s.root,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled});
+            w.Content=shell;w.WindowStyle=WindowStyle.None;
+            System.Windows.Shell.WindowChrome.SetWindowChrome(w,new System.Windows.Shell.WindowChrome {
+                CaptionHeight=0,ResizeBorderThickness=new Thickness(0),GlassFrameThickness=new Thickness(0),UseAeroCaptionButtons=false});
+            w.MaxHeight=Math.Max(200,SystemParameters.WorkArea.Height-32);
+            w.Width=590;
             w.Background = Surface;
-            w.SizeToContent = SizeToContent.WidthAndHeight;
+            w.SizeToContent = SizeToContent.Height;
             w.ResizeMode = ResizeMode.NoResize;
             w.WindowStartupLocation = WindowStartupLocation.CenterScreen;
             w.FontFamily = new FontFamily("Microsoft YaHei UI");
@@ -1353,7 +1388,8 @@ float4 main(float2 uv : TEXCOORD) : COLOR
 
             TextBlock verdict = Text(mode == StatsMode.Day ? d.Verdict(interval) : PeriodVerdict(days, d, worked), 13, Ink);
             verdict.TextWrapping = TextWrapping.Wrap; verdict.LineHeight = 20; verdict.Margin = new Thickness(0, 0, 0, 12);
-            root.Children.Add(verdict);
+            var insight=new Border {Background=Solid(246,237,226),CornerRadius=new CornerRadius(12),Margin=new Thickness(0,14,0,0),Padding=new Thickness(15,11,15,11),Child=verdict};
+            verdict.Margin=new Thickness(0);
 
             System.Windows.Controls.Primitives.UniformGrid cards = new System.Windows.Controls.Primitives.UniformGrid { Columns = 3, Rows = 2, Margin = new Thickness(-3, 0, -3, 0) };
             if (mode == StatsMode.Day)
@@ -1375,42 +1411,57 @@ float4 main(float2 uv : TEXCOORD) : COLOR
                 cards.Children.Add(StatCard("加班合计", DayStats.Dur(d.OvertimeMs)));
             }
             root.Children.Add(cards);
+            double total=d.SitMs+(double)d.ActiveMs;
+            if(total>0){
+                var ratio=new Grid {Height=8,Margin=new Thickness(2,13,2,0)};
+                ratio.ColumnDefinitions.Add(new ColumnDefinition {Width=new GridLength(d.SitMs/total,GridUnitType.Star)});
+                ratio.ColumnDefinitions.Add(new ColumnDefinition {Width=new GridLength(d.ActiveMs/total,GridUnitType.Star)});
+                var sitting=new Border{Background=SitFill,CornerRadius=new CornerRadius(4),ToolTip="久坐 "+(d.SitMs/total).ToString("P0")};
+                var moving=new Border{Background=ActiveFill,CornerRadius=new CornerRadius(4),ToolTip="活动 "+(d.ActiveMs/total).ToString("P0")};
+                Grid.SetColumn(moving,1);ratio.Children.Add(sitting);ratio.Children.Add(moving);root.Children.Add(ratio);
+            }
 
             if (mode == StatsMode.Day)
             {
-                root.Children.Add(Section("每小时（分钟）"));
-                root.Children.Add(HourChart(d, 1));
+                Chart("分时记录  ·  分钟",HourChart(d,1));
             }
             else
             {
-                root.Children.Add(Section("每天（小时）· 点柱子看当天"));
-                root.Children.Add(DayChart(days));
-                root.Children.Add(Section("平均每小时（分钟）"));
-                root.Children.Add(HourChart(d, Math.Max(1, worked)));
+                Chart("每日记录  ·  小时   /   点柱子查看当天",DayChart(days));
+                Chart("每小时平均  ·  分钟",HourChart(d,Math.Max(1,worked)));
             }
-
-            TextBlock note = Text("活动 = 点 STAND UP 后到再次碰键盘鼠标的时间，加上离开键盘鼠标满 " + awayMinutes + " 分钟的时间，是估算值。午饭、午休和下班后不计入。"
-                + (catEnabled ? "" : "\n悬浮打工猫关着时不会记录。"), 11, Muted);
+            root.Children.Add(insight);
+            TextBlock note = Text("活动时长按离开键鼠的时间估算，离开满 " + awayMinutes + " 分钟计入。午饭、午睡和下班后不计入。"
+                + (catEnabled ? "" : "猫咪隐藏期间暂停记录。"), 11, Muted);
             note.TextWrapping = TextWrapping.Wrap; note.LineHeight = 16; note.Margin = new Thickness(0, 12, 0, 0);
             root.Children.Add(note);
         }
 
+        void Chart(string title,FrameworkElement plot) {
+            var content=new StackPanel();
+            content.Children.Add(Section(title));content.Children.Add(plot);
+            root.Children.Add(new Border {Child=content,CornerRadius=new CornerRadius(14),Margin=new Thickness(0,14,0,0),
+                BorderBrush=Grid_,BorderThickness=new Thickness(1),Padding=new Thickness(14,0,14,14),Background=Card});
+        }
+
         FrameworkElement Tabs()
         {
-            System.Windows.Controls.Primitives.UniformGrid g = new System.Windows.Controls.Primitives.UniformGrid { Columns = 3, Rows = 1, Margin = new Thickness(90, 0, 90, 10) };
-            string[] names = { "日", "周", "月" };
+            System.Windows.Controls.Primitives.UniformGrid g = new System.Windows.Controls.Primitives.UniformGrid { Columns = 3, Rows = 1, Margin = new Thickness(0) };
+            string[] names = { "按日", "按周", "按月" };
             StatsMode[] modes = { StatsMode.Day, StatsMode.Week, StatsMode.Month };
             for (int i = 0; i < 3; i++)
             {
                 StatsMode m = modes[i];
                 bool on = m == mode;
-                TextBlock t = Text(names[i], 13, on ? Ink : Muted, on);
+                TextBlock t = Text(names[i], 13, on ? Brushes.White : Muted, on);
                 t.HorizontalAlignment = HorizontalAlignment.Center;
-                Border b = new Border { Child = t, Padding = new Thickness(0, 4, 0, 5), CornerRadius = new CornerRadius(6), Background = on ? Card : Hit, Cursor = Cursors.Hand };
+                Border b = new Border { Child = t, Padding = new Thickness(0, 7, 0, 7), CornerRadius = new CornerRadius(9), Background = on ? SitFill : Hit, Cursor = Cursors.Hand };
                 b.MouseLeftButtonUp += delegate { mode = m; Render(); };
+                b.MouseEnter+=delegate{if(!on)b.Background=Card;};
+                b.MouseLeave+=delegate{if(!on)b.Background=Hit;};
                 g.Children.Add(b);
             }
-            return g;
+            return new Border{Child=g,Background=Solid(239,235,227),Padding=new Thickness(3),CornerRadius=new CornerRadius(12),Margin=new Thickness(0,0,0,10)};
         }
 
         TextBlock NavArrow(string glyph, int delta, bool enabled)
@@ -1429,14 +1480,15 @@ float4 main(float2 uv : TEXCOORD) : COLOR
         {
             StackPanel s = new StackPanel();
             s.Children.Add(Text(label, 11, Muted));
-            TextBlock v = Text(value, 15, Ink, true); v.Margin = new Thickness(0, 2, 0, 0);
+            Brush color=label.StartsWith("活动")?Solid(62,112,85):label.StartsWith("久坐")?Solid(175,76,44):Ink;
+            TextBlock v=Text(value,17,color,true);v.Margin=new Thickness(0,4,0,0);
             s.Children.Add(v);
-            return new Border { Background = Card, CornerRadius = new CornerRadius(6), Padding = new Thickness(10, 7, 6, 8), Margin = new Thickness(3), Child = s };
+            return new Border { Background = Card, BorderBrush=Grid_,BorderThickness=new Thickness(1),CornerRadius = new CornerRadius(12), Padding = new Thickness(13, 10, 6, 11), Margin = new Thickness(3), Child = s };
         }
 
         static FrameworkElement Section(string title)
         {
-            DockPanel p = new DockPanel { Margin = new Thickness(0, 14, 0, 6) };
+            DockPanel p = new DockPanel { Margin = new Thickness(0, 14, 0, 13) };
             StackPanel legend = new StackPanel { Orientation = Orientation.Horizontal };
             legend.Children.Add(Swatch(SitFill)); legend.Children.Add(Text("久坐", 11, Muted));
             legend.Children.Add(Swatch(ActiveFill)); legend.Children.Add(Text("活动", 11, Muted));
@@ -1539,7 +1591,7 @@ float4 main(float2 uv : TEXCOORD) : COLOR
                 Stack(c, x + (slot - barW) / 2, barW, s.SitMs / 3600000.0 / max * ChartH, s.ActiveMs / 3600000.0 / max * ChartH);
                 bool isToday = dt == DateTime.Today;
                 if (mode == StatsMode.Week) c.Children.Add(AxisLabel(Week[(int)dt.DayOfWeek], x + slot / 2, isToday ? Ink : Muted, isToday, slot));
-                else if (dt.Day == 1 || dt.Day % 5 == 0 || isToday) c.Children.Add(AxisLabel(dt.Day.ToString(), x + slot / 2, isToday ? Ink : Muted, isToday, 24));
+                else if (isToday || ((dt.Day == 1 || dt.Day % 5 == 0) && Math.Abs((dt-DateTime.Today).TotalDays)>1)) c.Children.Add(AxisLabel(dt.Day.ToString(), x + slot / 2, isToday ? Ink : Muted, isToday, 24));
                 Rectangle hit = new Rectangle { Width = slot, Height = ChartH + 18, Fill = Hit };
                 hit.ToolTip = dt.Month + "/" + dt.Day + " " + Week[(int)dt.DayOfWeek] + (s.HasData
                     ? "\n久坐 " + DayStats.Dur(s.SitMs) + " · 活动 " + DayStats.Dur(s.ActiveMs) + "\n站起来 " + s.Stands + " 次 · 最长连坐 " + DayStats.Dur(s.LongestMs)
@@ -1579,6 +1631,7 @@ float4 main(float2 uv : TEXCOORD) : COLOR
         {
             AssetsDir = System.IO.Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "assets");
             Config = Store.LoadConfig();
+            Config.CatBreed=CatDef.Resolve(Config.CatBreed);
             state = Store.LoadState();
             history = Store.LoadHistory();
         }
@@ -1587,6 +1640,9 @@ float4 main(float2 uv : TEXCOORD) : COLOR
         {
             menu = new WinForms.ContextMenuStrip();
             menu.Font = new Drawing.Font("Microsoft YaHei UI", 9.5f);
+            menu.Renderer=new WinForms.ToolStripProfessionalRenderer(new TrayColors());
+            menu.ForeColor=Drawing.Color.FromArgb(62,52,44);
+            menu.Padding=new WinForms.Padding(4,6,4,6);
             menu.Opening += delegate(object s, System.ComponentModel.CancelEventArgs e) { BuildMenu(); e.Cancel = false; };
 
             tray = new WinForms.NotifyIcon();
@@ -1621,7 +1677,7 @@ float4 main(float2 uv : TEXCOORD) : COLOR
                 state["firstRun"] = "done";
                 Store.SaveState(state);
                 LoginItem.SetEnabled(true);
-                tray.ShowBalloonTip(6000, "BoneUp 已启动", "右下角托盘的骷髅图标就是我。点它可以预览提醒、设置加班。", WinForms.ToolTipIcon.Info);
+                tray.ShowBalloonTip(6000, "BoneUp 已启动", "右键猫咪或托盘图标，查看活动总结或调整作息。", WinForms.ToolTipIcon.Info);
             }
             if (TaskActive && TaskNext < DateTime.Now.AddMinutes(-TaskInterval * 2)) EndTaskState();
             if (Config.CatEnabled) ShowCat();
@@ -1641,7 +1697,7 @@ float4 main(float2 uv : TEXCOORD) : COLOR
             if (cat != null) return;
             cat = new CatWindow(this);
             CatSim sim = cat.Sim;
-            sim.Gender = CatDef.All.ContainsKey(Config.CatBreed) ? Config.CatBreed : "maine";
+            sim.Gender = CatDef.Resolve(Config.CatBreed);
             sim.Focus = Config.CatFocus;
             sim.Stood = delegate { RecordStats(DateTime.Now); standGap.Clear(); };
             sim.BreakEnding = delegate(double elapsed) {RecordStats(DateTime.Now);Store.SaveHistory(history);};
@@ -1751,7 +1807,7 @@ float4 main(float2 uv : TEXCOORD) : COLOR
         public void OpenStats()
         {
             if (statsWindow != null) { statsWindow.Activate(); return; }
-            statsWindow = StatsWindow.Open(AssetsDir, history, Config.IntervalMinutes, Config.AwayMinutes, Config.CatEnabled);
+            statsWindow = StatsWindow.Open(AssetsDir, history, Config.IntervalMinutes, Config.AwayMinutes, Config.CatEnabled,coat:Config.CatBreed);
             statsWindow.Closed += delegate { statsWindow = null; };
         }
 
@@ -2183,30 +2239,32 @@ float4 main(float2 uv : TEXCOORD) : COLOR
 
         // ---------- tray menu
 
+        sealed class TrayColors : WinForms.ProfessionalColorTable {
+            static readonly Drawing.Color Paper=Drawing.Color.FromArgb(255,252,246),Edge=Drawing.Color.FromArgb(228,217,202),Tint=Drawing.Color.FromArgb(249,228,214);
+            public override Drawing.Color ToolStripDropDownBackground {get{return Paper;}}
+            public override Drawing.Color ImageMarginGradientBegin {get{return Paper;}}
+            public override Drawing.Color ImageMarginGradientMiddle {get{return Paper;}}
+            public override Drawing.Color ImageMarginGradientEnd {get{return Paper;}}
+            public override Drawing.Color MenuBorder {get{return Edge;}}
+            public override Drawing.Color SeparatorDark {get{return Edge;}}
+            public override Drawing.Color SeparatorLight {get{return Paper;}}
+            public override Drawing.Color MenuItemSelected {get{return Tint;}}
+            public override Drawing.Color MenuItemBorder {get{return Tint;}}
+            public override Drawing.Color CheckBackground {get{return Tint;}}
+            public override Drawing.Color CheckSelectedBackground {get{return Tint;}}
+        }
+
         WinForms.ToolStripMenuItem Item(string text, Action onClick)
         {
-            WinForms.ToolStripMenuItem it = new WinForms.ToolStripMenuItem(text);
+            WinForms.ToolStripMenuItem it = new WinForms.ToolStripMenuItem(text){Padding=new WinForms.Padding(3,6,11,6)};
             if (onClick != null) it.Click += delegate { onClick(); };
             else it.Enabled = false;
             return it;
         }
 
         public static readonly string[][] CatSkins = {
-                new[] {"maine","榛果虎斑"},
-                new[] {"golden","奶油金渐层"},
-                new[] {"panda","奶牛猫"},
-                new[] {"giraffe","三花猫"},
-                new[] {"croc","薄荷银渐层"},
-                new[] {"husky","海豹暹罗"},
-                new[] {"retriever","奶油布偶"},
-                new[] {"wolf","英短蓝猫"},
-                new[] {"lion","橘子猫"},
-                new[] {"tiger","银虎斑"},
-                new[] {"rabbit","雪球猫"},
-                new[] {"fox","玳瑁猫"},
-                new[] {"elephant","燕尾服猫"},
-                new[] {"shark","午夜黑猫"},
-                new[] {"curl","卷卷"} };
+            new[] {"scar","刀疤猫"}, new[] {"dango","橘子团子"}
+        };
 
         public bool TaskRunning {get{return TaskActive;}}
         public bool RemindingToday {get{return IsActive(DateTime.Now);}}
@@ -2246,7 +2304,7 @@ float4 main(float2 uv : TEXCOORD) : COLOR
             menu.Items.Add(new WinForms.ToolStripSeparator());
             var rest=Item("重置久坐计时",delegate {if(cat!=null)cat.Sim.StandUp();});
             rest.Enabled=cat!=null&&cat.Sim.Active;menu.Items.Add(rest);
-            menu.Items.Add(Item("总结（日 / 周 / 月）…",OpenStats));
+            menu.Items.Add(Item("活动总结…",OpenStats));
             menu.Items.Add(Item("设置…",OpenSettings));
             menu.Items.Add(new WinForms.ToolStripSeparator());
             var focus=Item("专注模式",ToggleFocus);focus.Checked=Config.CatFocus;menu.Items.Add(focus);
@@ -2256,10 +2314,10 @@ float4 main(float2 uv : TEXCOORD) : COLOR
             menu.Items.Add(Item("退出 BoneUp",Quit));
         }
         const string PetMenuXaml=@"
-<ContextMenu xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' xmlns:x='http://schemas.microsoft.com/winfx/2006/xaml' Background='#FAF9F5' Foreground='#3D3932' BorderBrush='#DDD5C8' BorderThickness='1' FontFamily='Microsoft YaHei UI' FontSize='13' MinWidth='230' HasDropShadow='True'>
- <ContextMenu.Template><ControlTemplate TargetType='ContextMenu'><Border Background='{TemplateBinding Background}' BorderBrush='{TemplateBinding BorderBrush}' BorderThickness='1' CornerRadius='10' Padding='6'><ItemsPresenter KeyboardNavigation.DirectionalNavigation='Cycle'/></Border></ControlTemplate></ContextMenu.Template>
+<ContextMenu xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' xmlns:x='http://schemas.microsoft.com/winfx/2006/xaml' Background='#FAF9F5' Foreground='#3D3932' BorderBrush='#DDD5C8' BorderThickness='1' FontFamily='Microsoft YaHei UI' FontSize='13' MinWidth='244' HasDropShadow='True'>
+ <ContextMenu.Template><ControlTemplate TargetType='ContextMenu'><Border Background='{TemplateBinding Background}' BorderBrush='{TemplateBinding BorderBrush}' BorderThickness='1' CornerRadius='15' Padding='8'><ItemsPresenter KeyboardNavigation.DirectionalNavigation='Cycle'/></Border></ControlTemplate></ContextMenu.Template>
  <ContextMenu.Resources>
-  <Style TargetType='MenuItem'><Setter Property='Padding' Value='10,9'/><Setter Property='Template'><Setter.Value><ControlTemplate TargetType='MenuItem'><Border x:Name='row' Background='Transparent' CornerRadius='6' Padding='{TemplateBinding Padding}'><Grid><Grid.ColumnDefinitions><ColumnDefinition Width='22'/><ColumnDefinition/></Grid.ColumnDefinitions><TextBlock x:Name='check' Text='✓' Foreground='#B56A4E' Visibility='Hidden' VerticalAlignment='Center'/><ContentPresenter Grid.Column='1' ContentSource='Header' RecognizesAccessKey='True' VerticalAlignment='Center'/></Grid></Border><ControlTemplate.Triggers><Trigger Property='IsHighlighted' Value='True'><Setter TargetName='row' Property='Background' Value='#EEE6D9'/></Trigger><Trigger Property='IsChecked' Value='True'><Setter TargetName='check' Property='Visibility' Value='Visible'/></Trigger><Trigger Property='IsEnabled' Value='False'><Setter Property='Foreground' Value='#9B9082'/></Trigger></ControlTemplate.Triggers></ControlTemplate></Setter.Value></Setter></Style>
+  <Style TargetType='MenuItem'><Setter Property='Padding' Value='12,10'/><Setter Property='Template'><Setter.Value><ControlTemplate TargetType='MenuItem'><Border x:Name='row' Background='Transparent' CornerRadius='6' Padding='{TemplateBinding Padding}'><Grid><Grid.ColumnDefinitions><ColumnDefinition Width='22'/><ColumnDefinition/></Grid.ColumnDefinitions><TextBlock x:Name='check' Text='✓' Foreground='#B56A4E' Visibility='Hidden' VerticalAlignment='Center'/><ContentPresenter Grid.Column='1' ContentSource='Header' RecognizesAccessKey='True' VerticalAlignment='Center'/></Grid></Border><ControlTemplate.Triggers><Trigger Property='IsHighlighted' Value='True'><Setter TargetName='row' Property='Background' Value='#F6E4D9'/></Trigger><Trigger Property='IsChecked' Value='True'><Setter TargetName='check' Property='Visibility' Value='Visible'/></Trigger><Trigger Property='IsEnabled' Value='False'><Setter Property='Foreground' Value='#9B9082'/></Trigger></ControlTemplate.Triggers></ControlTemplate></Setter.Value></Setter></Style>
   <Style TargetType='Separator'><Setter Property='Margin' Value='10,5'/><Setter Property='Template'><Setter.Value><ControlTemplate TargetType='Separator'><Border Height='1' Background='#E5DFD4'/></ControlTemplate></Setter.Value></Setter></Style>
  </ContextMenu.Resources>
 </ContextMenu>";
@@ -2271,9 +2329,13 @@ float4 main(float2 uv : TEXCOORD) : COLOR
         }
         public ContextMenu CreatePetMenu() {
             var popup=(ContextMenu)XamlReader.Parse(PetMenuXaml);
-            var status=PetItem(TodayStatus,null);status.FontSize=12;popup.Items.Add(status);popup.Items.Add(new Separator());
+            var status=PetItem(TodayStatus,null);status.FontSize=12;
+            var identity=new StackPanel{Orientation=Orientation.Horizontal};
+            identity.Children.Add(FluidPetView.Portrait(CatDef.Resolve(Config.CatBreed)));
+            identity.Children.Add(new TextBlock{Text=TodayStatus,MaxWidth=218,TextWrapping=TextWrapping.Wrap,Margin=new Thickness(10,0,0,0),VerticalAlignment=VerticalAlignment.Center,Foreground=new SolidColorBrush(Color.FromRgb(97,73,56))});
+            status.Header=identity;status.Padding=new Thickness(0,6,12,8);popup.Items.Add(status);popup.Items.Add(new Separator());
             popup.Items.Add(PetItem("重置久坐计时",delegate {if(cat!=null)cat.Sim.StandUp();},cat!=null&&cat.Sim.Active));
-            popup.Items.Add(PetItem("总结（日 / 周 / 月）…",OpenStats));popup.Items.Add(PetItem("设置…",OpenSettings));popup.Items.Add(new Separator());
+            popup.Items.Add(PetItem("活动总结…",OpenStats));popup.Items.Add(PetItem("设置…",OpenSettings));popup.Items.Add(new Separator());
             var focus=PetItem("专注模式",ToggleFocus);focus.IsCheckable=true;focus.IsChecked=Config.CatFocus;popup.Items.Add(focus);
             popup.Items.Add(PetItem(TaskActive?"结束任务模式":RemindingToday?"今天不提醒":"今天照常提醒",ToggleReminderQuick));
             var visible=PetItem("显示猫咪",ToggleCatVisible);visible.IsCheckable=true;visible.IsChecked=Config.CatEnabled;popup.Items.Add(visible);
@@ -2302,7 +2364,7 @@ float4 main(float2 uv : TEXCOORD) : COLOR
                 if(previous.CatScale!=c.CatScale)cat.SetScale(c.CatScale);
                 if(previous.InputSync!=c.InputSync)cat.SetInputSync(c.InputSync);
                 if(previous.ShowKeyNames!=c.ShowKeyNames)cat.Sim.FloatingKeys.Clear();
-                cat.ChangeBreed(CatDef.All.ContainsKey(c.CatBreed)?c.CatBreed:"maine");
+                cat.ChangeBreed(CatDef.Resolve(c.CatBreed));
             }
             catBlockSeen = "__init__"; catHourMs = 0;
             Store.SaveConfig(c);

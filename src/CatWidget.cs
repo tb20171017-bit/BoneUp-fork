@@ -54,48 +54,13 @@ namespace BoneUp
     }
 
     // ------------------------------------------------------------------ cat definitions
-    public class CatDef
+    // Older coat IDs map to the default character on load.
+    public static class CatDef
     {
-        public string breed, fur, furS, stripe, muzzle, ruff, ruffS, ear, tuft, tip, eye, pupil, nose, whisk, paw;
-        public int tailW = 2;
-        // extra skins: ears = pointy | round | long | floppy | bumps | fin | ossicones | big;  tail = null | puff | fin | croc
-        public string ears, shape, earC, earIn, earTip, patch, spot, oss, ossTip, scale, teeth, dark, mask, crown, mane, maneL, tusk, belly, tail, tailC, lid;
-        // what each skin says in bubbles, what it calls itself, and its voice clip (assets\voice_*.wav)
-        public static readonly Dictionary<string, string[]> Voice = new Dictionary<string, string[]> {
-            { "maine", new[] { "喵", "猫", "voice_meow" } }, { "golden", new[] { "喵~", "猫", "voice_meow_hi" } }, { "panda", new[] { "嘤嘤", "熊猫", "voice_panda" } },
-            { "giraffe", new[] { "呣~", "长颈鹿", "voice_giraffe" } }, { "croc", new[] { "嘶——", "鳄鱼", "voice_croc" } }, { "husky", new[] { "嗷呜~", "哈士奇", "voice_husky" } },
-            { "retriever", new[] { "汪！", "金毛", "voice_bark" } }, { "wolf", new[] { "嗷呜——", "狼", "voice_howl" } }, { "lion", new[] { "吼！", "狮子", "voice_roar" } },
-            { "tiger", new[] { "嗷~", "老虎", "voice_tiger" } }, { "rabbit", new[] { "吱吱", "兔子", "voice_rabbit" } }, { "fox", new[] { "嘤~", "狐狸", "voice_fox" } },
-            { "elephant", new[] { "噗——", "大象", "voice_trumpet" } }, { "shark", new[] { "咕噜噜", "鲨鱼", "voice_shark" } },
-            { "curl", new[] { "喵呜~", "猫", "voice_meow_hi" } } };
-        static CatDef Suit(CatDef d) { d.outfit = "suit"; if (d.tie == null) d.tie = "#141c20"; return d; }
-        static CatDef Dress(CatDef d) { d.outfit = "dress"; d.bow = "#ff4900"; return d; }
-        public string suit = "#1f2c30", suitS = "#17222a", shirt = "#f4f1ea", tie, outfit, leg, shoe = "#0f1316", bow;
-
-        public string pattern;
-        static CatDef Cat(string fur,string shade,string cream,string eyes,string pattern) {
-            return new CatDef {breed="curl",ears="pointy",shape="golden",outfit="fur",fur=fur,furS=shade,
-                stripe=pattern=="tabby"?shade:null,tip=shade,belly=cream,muzzle=cream,earC=fur,earIn="#e5a2a1",
-                eye=eyes,pupil="#252b36",nose="#d28f91",paw=cream,whisk=cream,tailW=3,
-                suit=fur,suitS=shade,shirt=cream,leg=fur,shoe=cream,pattern=pattern};
-        }
-        static CatDef() { foreach(string id in All.Keys)Voice[id]=new[]{"喵~","猫","voice_meow_hi"}; }
-        public static readonly Dictionary<string, CatDef> All = new Dictionary<string, CatDef> {
-            {"maine",Cat("#967453","#694e39","#eee1cb","#81b494","tabby")},
-            {"golden",Cat("#edc58d","#cea16c","#fff1d5","#73a982","tabby")},
-            {"panda",Cat("#f5eee3","#d4cbbb","#fff8ed","#80b78f","cow")},
-            {"giraffe",Cat("#f5e5cc","#ccac87","#fff4e0","#99b565","calico")},
-            {"croc",Cat("#bbc9be","#8b9c94","#eef2df","#b89e51","tabby")},
-            {"husky",Cat("#dfd1b8","#75695d","#f2e6cf","#74afe2","point")},
-            {"retriever",Cat("#e7d8c7","#b8a38e","#fff5e4","#8ebde8","point")},
-            {"wolf",Cat("#8493aa","#5f7088","#c9d2dc","#dfb45c","solid")},
-            {"lion",Cat("#e9aa63","#b9793f","#ffe7bf","#89aa72","tabby")},
-            {"tiger",Cat("#b4b8bc","#69727b","#f0ece3","#84ad7c","tabby")},
-            {"rabbit",Cat("#f5f0e9","#d8d2cb","#fffaf4","#8abbe1","solid")},
-            {"fox",Cat("#665047","#3e3635","#d8ae7d","#c7b365","calico")},
-            {"elephant",Cat("#464953","#30333d","#f8eee0","#acc67c","tux")},
-            {"shark",Cat("#3e424e","#292e39","#606572","#e6bd65","solid")},
-            {"curl",Cat("#99704b","#70472f","#efdabd","#7caee1","curl")}
+        public static string Resolve(string id) {return id=="dango"?"dango":"scar";}
+        public static readonly Dictionary<string,string[]> Voice=new Dictionary<string,string[]> {
+            {"scar",new[]{"喵。","刀疤猫","voice_meow"}},
+            {"dango",new[]{"喵~","橘子团子","voice_meow_hi"}}
         };
     }
 
@@ -238,7 +203,7 @@ namespace BoneUp
         public bool Tumbling; // thrown around inside the glass ball
         readonly Random rnd = new Random();
 
-        public string Gender = "maine";
+        public string Gender = "scar";
         public bool Focus, Active = true, Away;
         public double HourMs = 3600000;
         public double Level, SkelSince, RestUntil;
@@ -347,7 +312,7 @@ namespace BoneUp
             healing = false; actName = null; lastAgeIdx = AgeIndex(Now());
         }
         bool booted;
-        string[] V { get { return CatDef.Voice.ContainsKey(Gender) ? CatDef.Voice[Gender] : CatDef.Voice["maine"]; } }
+        string[] V { get { return CatDef.Voice[CatDef.Resolve(Gender)]; } }
         string Cry { get { return V[0]; } }
         string Noun { get { return V[1]; } }
         void VoiceNow() { Snd(V[2]); }
@@ -811,7 +776,7 @@ namespace BoneUp
             double x=13;for(int i=0;i<labels.Length;i++){
                 double w=widths[i]*1.95, pw=(w-.22)*scale;
                 double px=27.6-(x+(w-.22)/2-27.6)*scale-pw/2, py=35.9+depth*11*.86;
-                var shape=new StreamGeometry();using(var g=shape.Open()){g.BeginFigure(new Point(px+.09,py),true,true);g.LineTo(new Point(px+pw-.09,py),true,false);g.LineTo(new Point(px+pw+.02,py+1.42),true,false);g.LineTo(new Point(px-.02,py+1.42),true,false);}shape.Freeze();
+                var shape=new RectangleGeometry(new Rect(px,py,pw,1.42),.23,.23);shape.Freeze();
                 keys.Add(new KeySpec{Label=labels[i],X=px,Y=py,Width=pw,Top=shape});x+=w;
             }
         }
@@ -1090,18 +1055,21 @@ namespace BoneUp
         }
 
         // Time-based lunch loop: eager bites, then a short swallow/lick, for the whole meal.
-        public double MealMix,NapMix,MealLower,MealChew;
+        public double MealMix,NapMix,MealLower,MealChew,MealLick,MealGulp;
         public bool NoonPose {get{return !Commuting && (Scene=="lunch"||Scene=="nap");}}
         void NoonMotion(double now,double dt) {
             if(Scene!="lunch" && Scene!="nap" && MealMix==0 && NapMix==0)return;
-            double blend=1-Math.Exp(-dt/.32);
+            double blend=1-Math.Exp(-dt/(Scene=="nap"?.54:.32));
             MealMix+=((Scene=="lunch"?1:0)-MealMix)*blend;
             NapMix+=((Scene=="nap"?1:0)-NapMix)*blend;
             if(MealMix<.001)MealMix=0;if(MealMix>.999)MealMix=1;
             if(NapMix<.001)NapMix=0;if(NapMix>.999)NapMix=1;
             double t=Math.Max(0,(now-sceneSince)/1000),cycle=t%8;
-            double swallow=Ease5((cycle-5.6)/.7)*(1-Ease5((cycle-7.1)/.9));
-            MealChew=(.5-.5*Math.Cos(t*Math.PI*2/ .48))*(1-swallow);
+            double swallow=Ease5((cycle-5.35)/.82)*(1-Ease5((cycle-7.15)/.85));
+            double bite=cycle+.025*Math.Sin(cycle*7);
+            MealChew=(.5-.5*Math.Cos(bite*Math.PI*2/.41))*(1-swallow)*(1-Ease5((cycle-4.9)/.35));
+            MealLick=cycle>6.68 && cycle<7.12 ? Math.Pow(Math.Sin((cycle-6.68)*Math.PI/.44),2):0;
+            MealGulp=cycle>6.1 && cycle<6.75 ? Math.Pow(Math.Sin((cycle-6.1)*Math.PI/.65),2):0;
             MealLower=MealMix*(1-swallow*.65);
         }
         void LunchPose(Pose p, double now) {
@@ -1125,7 +1093,6 @@ namespace BoneUp
             { "act_howl", "voice_howl" }, { "act_roar_lion", "voice_roar" }, { "act_roar_tiger", "voice_tiger" }, { "act_chomp", "cat_crumble" }, { "act_glass_crack", "crack" },
             { "act_scratch", "cat_crumble" }, { "act_hiss", "voice_meow" }, { "act_slash", "act_scratch" }, { "act_bamboo", "cat_crumble" }, { "act_neck", "rise" },
             { "act_love", "chime" }, { "act_slap", "cat_blip" }, { "act_dance", "fanfare" }, { "act_moonwalk", "rise" }, { "act_shockwave", "cat_toll" } };
-        static readonly HashSet<string> SELF_VOICED = new HashSet<string> { "maine", "wolf", "lion", "tiger", "shark", "elephant" };
         void Sfx(string n) { string alt; Snd(ALT.TryGetValue(n, out alt) ? n + "|" + alt : n); }
         void Shake(double ms, double amp) { FxShakeUntil = Now() + ms; FxShakeAmp = amp; }
         static int MoonOf(double x) { return (int)(Math.Floor(Math.Abs(x) / 2.5) % 2); }
@@ -1467,6 +1434,7 @@ namespace BoneUp
             brushes[css] = b; return b;
         }
         static Pen Pn(string css, double w) { Pen p = new Pen(B(css), w); p.Freeze(); return p; }
+        static readonly Brush sparkGold=B("#E7A645"),sparkClay=B("#D86642"),sparkLeaf=B("#83AA86");
         static readonly Pen refreshRing=Pn("#d97757",.28),refreshMint=Pn("#a5b797",.22),refreshStar=Pn("#e1b46e",.32);
         static void FillR(DrawingContext dc, double x, double y, double w, double h, string css) { if (w > 0 && h > 0) dc.DrawRectangle(B(css), null, new Rect(x, y, w, h)); }
         static double Ease(double k) { return k < .5 ? 2 * k * k : 1 - Math.Pow(-2 * k + 2, 2) / 2; }
@@ -1505,7 +1473,8 @@ namespace BoneUp
                                     double size=.35+.65*Math.Sin(Math.PI*p);
                                     dc.DrawLine(refreshStar,new Point(x-size,y),new Point(x+size,y));
                                     dc.DrawLine(refreshStar,new Point(x,y-size*1.3),new Point(x,y+size*1.3));
-                                } else dc.DrawEllipse(B(i%2==0?"#d97757":"#a5b797"),null,new Point(x,y),.23+.14*(1-p),.23+.14*(1-p));
+                                    dc.DrawEllipse(sparkGold,null,new Point(x,y),size*.44,size*.59);
+                                } else dc.DrawEllipse(i%2==0?sparkClay:sparkLeaf,null,new Point(x,y),.27+.21*(1-p),.27+.21*(1-p));
                                 dc.Pop();
                             }
                             break;
@@ -1633,7 +1602,7 @@ namespace BoneUp
     public class KeyCapView : FrameworkElement
     {
         public CatSim Sim; public double Unit = 1;
-        static readonly Typeface Font = new Typeface("Consolas");
+        static readonly Typeface Font = new Typeface("Segoe UI Black");
         static readonly Brush Fill = FrozenBrush(Color.FromRgb(250,249,245));
         static readonly Pen Border = FrozenBorder();
         const int CacheLimit = 128;
@@ -1642,18 +1611,19 @@ namespace BoneUp
         readonly TranslateTransform[] positions = new TranslateTransform[24];
         readonly RotateTransform[] rotations = new RotateTransform[24];
         static Brush FrozenBrush(Color color) {var b=new SolidColorBrush(color);b.Freeze();return b;}
-        static Pen FrozenBorder() {var p=new Pen(FrozenBrush(Color.FromRgb(217,119,87)),.35);p.Freeze();return p;}
+        static Pen FrozenBorder() {var p=new Pen(FrozenBrush(Color.FromRgb(68,47,49)),.35);p.Freeze();return p;}
         DrawingGroup Face(string label)
         {
             DrawingGroup face;
             if(faces.TryGetValue(label,out face))return face;
             var text=new FormattedText(label,System.Globalization.CultureInfo.InvariantCulture,
-                FlowDirection.LeftToRight,Font,3.1,Brushes.Black);
-            double w=Math.Max(5.5,text.Width+2);
+                FlowDirection.LeftToRight,Font,2.9,Brushes.SaddleBrown);
+            double w=Math.Max(4.8,text.Width+1.6);
             face=new DrawingGroup();
             using(var dc=face.Open()) {
-                dc.DrawRoundedRectangle(Fill,Border,new Rect(-w/2,-3,w,5.5),1,1);
-                dc.DrawText(text,new Point(-text.Width/2,-2.3));
+                dc.DrawRoundedRectangle(Border.Brush,null,new Rect(-w/2,-2.15,w,4.8),1.3,1.3);
+                dc.DrawRoundedRectangle(Fill,Border,new Rect(-w/2,-2.6,w,4.8),1.3,1.3);
+                dc.DrawText(text,new Point(-text.Width/2,-2.05));
             }
             face.Freeze();
             // Input labels are finite; also bound the cache for programmatic/custom labels.
@@ -1670,7 +1640,10 @@ namespace BoneUp
             {
                 double age = (now - k.At) / 950;
                 if (age < 0 || age > 1) continue;
-                double x = k.X + k.Side * age * 8, y = k.Y - age * 20;
+                // Leave the source key first, then drift beside the face.
+                double lane=k.Side<0?6.8:48.5;
+                double drift=1-Math.Pow(1-age,4.2);
+                double x=k.X+(lane-k.X)*drift, y=k.Y-(k.Y-21.5)*drift-8*age;
                 // At most 24 live keys, matching CatSim's existing limit. Each key needs its
                 // own retained transform; sharing one would move all recorded drawings together.
                 if(slot==positions.Length)break;
@@ -1689,192 +1662,376 @@ namespace BoneUp
     public class FluidPetView : FrameworkElement
     {
         public CatSim Sim; public double Unit=1; public bool Arms,HideDesk,HidePaws;
-        public bool HandoverActor,FacingRight=true;
+        public bool HandoverActor,FacingRight=true,HideBlink;
         public double SidePose,ArchPose,ArchGather,TailArch,WalkPhase,WalkWeight,TalkPose;
         public Point? LookOverride;
-        Pen handoverNearLeg,handoverFarLeg;
-        static Brush Ink(string c) {var b=new SolidColorBrush((Color)ColorConverter.ConvertFromString(c));b.Freeze();return b;}
-        static Brush Fade(string top,string bottom) {var b=new LinearGradientBrush((Color)ColorConverter.ConvertFromString(top),(Color)ColorConverter.ConvertFromString(bottom),90);b.Freeze();return b;}
-        static Brush Glow(Color center,Color edge,Point origin) {
-            var b=new RadialGradientBrush(center,edge){GradientOrigin=origin,Center=new Point(.5,.5),RadiusX=.5,RadiusY=.5};b.Freeze();return b;
+        DrawingContext d;
+        static Brush B(string c){var b=new SolidColorBrush((Color)ColorConverter.ConvertFromString("#"+c));b.Freeze();return b;}
+        static readonly Brush separator=B("976F62"),mint=B("B8DAB4"),paper=B("FFF8EB"),milk=B("FFFCF4"),ink=B("442F31"),coat=B("494353"),candy=B("FF9F93"),rose=B("EC716B"),peach=B("FFC5AD"),gold=B("FFD15A"),honey=B("FF9D43"),sage=B("88BF87"),sand=B("ECD4BE"),shadow=B("F4E5D5");
+        static readonly Dictionary<string,Geometry> cache=new Dictionary<string,Geometry>();
+        static Geometry PathOf(string s){Geometry g;if(!cache.TryGetValue(s,out g)){g=Geometry.Parse(s);g.Freeze();cache[s]=g;}return g;}
+        static readonly Dictionary<KeyValuePair<Brush,double>,Pen> pens=new Dictionary<KeyValuePair<Brush,double>,Pen>();
+        static Pen P(Brush b,double w){
+            var key=new KeyValuePair<Brush,double>(b,w);Pen p;
+            if(!pens.TryGetValue(key,out p)){
+                p=new Pen(b,w){StartLineCap=PenLineCap.Round,EndLineCap=PenLineCap.Round,LineJoin=PenLineJoin.Round};
+                p.Freeze();pens.Add(key,p);
+            }
+            return p;
         }
-        static Color ColorOf(string s){return (Color)ColorConverter.ConvertFromString(s);}
-        static Geometry Shape(string data) {var g=Geometry.Parse(data);g.Freeze();return g;}
-        static Pen Line(Brush brush,double w) {var p=new Pen(brush,w){StartLineCap=PenLineCap.Round,EndLineCap=PenLineCap.Round,LineJoin=PenLineJoin.Round};p.Freeze();return p;}
-        static readonly Geometry torso=Shape("M 22,23.4 C 20.8,28 17.5,31.8 18,35.8 C 18.3,39.6 22.7,41 27.5,41 C 32.5,41 36.5,39.7 36.6,35.8 C 36.9,31.8 33.8,28 33,23.4 Z");
-        static readonly Geometry ears=Shape("M 18.7,16 L 18.4,7.7 Q 18.5,6.8 19.3,7.4 L 24,12.2 M 30.5,12.2 L 35.2,7.4 Q 36,6.8 36.1,7.7 L 35.8,16 Z");
-        static readonly Geometry innerEars=Shape("M 19.9,13 L 19.8,9.3 L 23,13 Z M 31.8,13 L 34.6,9.3 L 34.8,13 Z");
-        static readonly Geometry leftEarClip=Shape("M 10,0 L 27.4,0 L 27.4,20 L 10,20 Z"),rightEarClip=Shape("M 27.4,0 L 44,0 L 44,20 L 27.4,20 Z");
-        static readonly Geometry head=Shape("M 18,16 C 18.6,12 22,10.9 27.3,10.9 C 32.6,10.9 36.3,12.5 36.8,17 C 37.2,22.8 33.7,25.1 27.4,25.1 C 21.3,25.1 17.1,23 18,16 Z");
-        static readonly Geometry eyeShape=Shape("M -3.15,0 C -3.05,-1.65 -1.85,-2.65 0,-2.65 C 1.85,-2.65 3.05,-1.55 3.15,-.05 C 3.05,1.55 1.7,2.55 0,2.55 C -1.8,2.55 -3.02,1.55 -3.15,0 Z");
-        static readonly Geometry upperLid=Shape("M -3.15,0 C -3.05,-1.65 -1.85,-2.65 0,-2.65 C 1.85,-2.65 3.05,-1.55 3.15,-.05");
-        static readonly Geometry closedEye=Shape("M -2.8,0 Q 0,1.2 2.8,0");
-        static readonly Geometry noseShape=Shape("M 26.7,21.4 Q 27.4,21.1 28.1,21.4 Q 28.15,21.7 27.4,22 Q 26.65,21.7 26.7,21.4 Z");
-        static readonly Geometry mouthShape=Shape("M 25.9,22.5 Q 26.5,23.1 27.4,22.25 Q 28.3,23.1 28.9,22.5");
-        static readonly Geometry muzzle=Shape("M 23.9,21.4 Q 25.2,20 27.4,21 Q 29.5,20 31,21.4 Q 31.8,23.6 27.4,24 Q 23.3,23.6 23.9,21.4 Z");
-        readonly Brush ink=Ink("#51463f"),white=Ink("#fffdf6"),pink=Ink("#dca6a0"),black=Ink("#262936"),keyTop=Fade("#fffaf0","#e5dbc9"),keyBase=Fade("#e8e6dc","#d8d4c8"),orange=Ink("#d97757");
-        Brush fur,cream,shade,eye,paw,arm,softMuzzle,faceFur,eyeSocket,eyeGlass,pointMask;Pen outline,detail,tailPen,stripePen,keyMark,eyelid;
-        double gazeX,gazeY,eyeTime,eyeClose,turnX,turnY;
-        readonly LinearGradientBrush[] forelegs=new LinearGradientBrush[2]; readonly Pen[] forelegPens=new Pen[2];string skin;CatDef def;
-        FormattedText[] keyLabels;
+        void E(Brush b,double x,double y,double rx,double ry,double w=0){d.DrawEllipse(b,w>0?P(ink,w):null,new Point(x,y),rx,ry);}
+        void G(string s,Brush b,double w=0){d.DrawGeometry(b,w>0?P(ink,w):null,PathOf(s));}
+        void L(string s,double w,Brush col=null){d.DrawGeometry(null,P(col??ink,w),PathOf(s));}
+        void T(double x,double y){d.PushTransform(new TranslateTransform(x,y));}
+        void R(double a){d.PushTransform(new RotateTransform(a));}
+        void S(double a,double b){d.PushTransform(new ScaleTransform(a,b));}
+        void Pop(int n=1){for(int i=0;i<n;i++)d.Pop();}
+        void Rect(Brush b,double x,double y,double w,double h,double r,Pen p){d.DrawRoundedRectangle(b,p,new Rect(x,y,w,h),r,r);}
+        static double Sin(double a){return Math.Sin(a);}
+        static double Clamp(double a){return Math.Min(1,Math.Max(0,a));}
+        static double Ramp(double x){x=Clamp(x);return x*x*(3-2*x);}
+
+        static double Bell(double x,double a,double len){double h=(x-a)/len;return Math.Exp(-h*h);}
+        double t,work,joy,beat,bounce,blink,sway,breath;
+
+        void Star(double x,double y,double size,double rot){
+          T(x,y);R(rot);S(size,size);
+          G("M 0,-16 Q 2,-3 13,0 Q 2,3 0,16 Q -2,3 -13,0 Q -2,-3 0,-16 Z",gold,2.8);Pop(3);
+        }
+        void Fruit(){
+          T(-5+2*sway,78-2*breath+beat*1.4-bounce*8);R(-10-7*sway+beat*7);
+          G("M -23,-12 C -23,-25 -11,-32 0,-29 C 13,-32 24,-25 23,-11 C 23,7 -22,8 -23,-12 Z",honey,4);
+          G("M 0,-29 Q 4,-49 26,-38 Q 16,-21 0,-29Z",sage,3.8);
+          L("M -1,-30 L -5,-37",3.6);L("M -15,-15 Q -14,-19 -10,-20",4,paper);Pop(2);
+        }
+        void Face(){
+          T(3*sway,164+beat*4-4*breath-joy*4+dip*31+gazeY*2);R(2.3*sway);
+          for(int k=-1;k<=1;k+=2){
+            S(k,1);
+            E(candy,66,17,17,8);
+            L("M 60,16 L 58,20 M 68,15 L 66,19",2.6,rose);
+            if(joy>.47) L("M 30,2 Q 42,-14 54,2",6.5);
+            else if(blink>.81) L("M 33,1 Q 41,4 50,1",5.8);
+            else {
+              T(42+k*(3*sway+gazeX*5),-2+5*work+3*gazeY+dip*4);
+              S(1,Math.Max(.1,1-blink));
+              E(ink,0,0,7.8,10.7-1.5*work); E(milk,-2.35*k,-4.1,2.25,2.5);Pop(2);
+            }
+            L("M 104,11 L 127,6 M 105,22 L 125,26",4.3);
+            Pop();
+          }
+
+          if(open>.18){
+           T(0,8);S(1,open);
+           G("M -10,0 C -10,25 10,25 10,0 L 0,-3Z",rose,4.3);
+           E(candy,0,11.75,5.6,3.55);Pop(2);
+          }
+          L("M -15,5 Q -10,15 0,4 Q 10,15 15,5",4.6);Pop(2);
+        }
+        void Body(double walking=0){
+          T(0,256+Math.Min(9,Sim.NodY*7));R(sway*1.3+.12*(Sim.LeftEar+Sim.RightEar));S(1+.013*beat-.017*joy,1+.016*breath-.024*beat+.045*joy);T(0,-256);
+          string body="M -95,266 Q -108,253 -94,226 C -118,211 -120,177 -105,139 C -104,118 -100,66 -85,62 C -76,59 -56,77 -46,86 Q 0,73 46,86 C 65,69 78,58 87,62 C 101,68 104,116 105,139 C 122,181 116,211 94,226 Q 108,253 95,266 C 78,299 -78,299 -95,266 Z";
+          if(walking>=1) body="M -94,226 C -118,211 -120,177 -105,139 C -104,118 -100,66 -85,62 C -76,59 -56,77 -46,86 Q 0,73 46,86 C 65,69 78,58 87,62 C 101,68 104,116 105,139 C 122,181 116,211 94,226 C 65,263 -65,263 -94,226 Z";
+          Geometry silhouette=PathOf(body);
+          if(walking>0 && walking<1){
+              // Blend just the lower contour while standing up. The face and ears stay rigid.
+              double r=1-walking;
+              var tween=new StreamGeometry();
+              using(var g=tween.Open()){
+                  g.BeginFigure(new Point(-94,226),true,true);
+                  g.BezierTo(new Point(-118,211),new Point(-120,177),new Point(-105,139),true,false);
+                  g.BezierTo(new Point(-104,118),new Point(-100,66),new Point(-85,62),true,false);
+                  g.BezierTo(new Point(-76,59),new Point(-56,77),new Point(-46,86),true,false);
+                  g.QuadraticBezierTo(new Point(0,73),new Point(46,86),true,false);
+                  g.BezierTo(new Point(65,69),new Point(78,58),new Point(87,62),true,false);
+                  g.BezierTo(new Point(101,68),new Point(104,116),new Point(105,139),true,false);
+                  g.BezierTo(new Point(122,181),new Point(116,211),new Point(94,226),true,false);
+                  g.QuadraticBezierTo(new Point(94+14*r,226+27*r),new Point(94+r,226+40*r),true,false);
+                  g.BezierTo(new Point(65+13*r,263+36*r),new Point(-65-13*r,263+36*r),new Point(-94-r,226+40*r),true,false);
+                  g.QuadraticBezierTo(new Point(-94-14*r,226+27*r),new Point(-94,226),true,false);
+              }
+              silhouette=tween;
+          }
+          d.DrawGeometry(Boss?bone:milk,null,silhouette);
+          d.PushClip(silhouette);
+          G("M -114,153 Q -84,157 -61,137 C -36,115 -25,129 -2,114 Q 21,98 12,68 L -113,46Z",coat);
+          G("M 34,65 Q 46,119 110,132 L 108,49 Z",coat);
+          G("M -95,119 Q -93,98 -86,82 Q -84,76 -78,81 L -61,97 Q -81,106 -95,119 Z",candy);
+          G("M 66,96 Q 79,78 85,81 Q 92,88 95,115 Q 81,100 66,96 Z",candy);
+          G("M -120,227 Q -60,226 -68,290 L -122,290Z M 75,290 Q 57,242 112,222 L 120,293 Z",coat);
+          if(Boss && !Sim.NoonPose)Suit();
+          Pop();d.DrawGeometry(null,P(ink,5.6),silhouette);
+          if(Boss){
+              Hat();BossFace();
+              E(gold,-103,134,8,10,3.2);E(ink,-103,134,3.5,5.5);
+          }else{Fruit();Face();}
+          if(Sim.VisualPose.lick || Sim.MealLick>.1)E(candy,8,185+dip*31,5,6);
+          Pop(4);
+        }
+        void Tail(){
+          T(90,268);R(6*Sin(t*Math.PI*.58)+work*4-joy*5+Sim.TailAim*4-Sim.TailLift*2);
+          string s="M 0,4 C 38,10 43,-15 44,-37 C 44,-75 86,-79 91,-49 C 95,-30 74,-28 70,-42 C 65,-23 73,26 5,32 Z";
+          G(s,coat,5);
+          d.PushClip(PathOf(s));G("M 44,-35 Q 61,-50 72,-36 L 105,-21 L 105,-79 L 43,-83Z",milk);Pop();
+          G(s,null,5);Pop(2);
+        }
+        void Paw(Point pos,int sign){
+          double x=(pos.X+.5-27.6)*8,y=(pos.Y+10)*8-36;
+          double a=Clamp((y-242)/32);
+          double width=18.6+1.2*a;
+          double lift=Ramp((248-y)/22);
+          y+=Math.Max(0,231-y)*.38;
+          double top=(Boss?232:226)-15*lift;
+          double root=x+(sign*41-x)*.7*(1-lift);
+          double grip=sign<0?Sim.MouseGrip:0;
+          root+=(-72-root)*grip;top-=12*grip;
+          y+=grip*2*Bell(CatSim.Now()-Sim.InputClickAt,80,65);
+          var limb=new StreamGeometry();
+          using(var path=limb.Open()){
+            double u=top+(y-top)*.37;
+            path.BeginFigure(new Point(root-17.8,top),true,false);
+            path.BezierTo(new Point(root-18-24*grip,u-16*grip),new Point(x-width+8*grip,y-13-17*grip),new Point(x-width,y),true,false);
+            path.BezierTo(new Point(x-width,y+21),new Point(x+width,y+21),new Point(x+width,y),true,false);
+            path.BezierTo(new Point(x+width+17*grip,y-13+8*grip),new Point(root+18-24*grip,u+14*grip),new Point(root+17.8,top),true,false);
+          }
+          d.DrawGeometry(Boss?bone:milk,P(ink,4.5),limb);
+          if(Boss && lift<1){
+              d.PushOpacity(1-lift);
+              // The dark sleeve and its gold button stop just short of the toes.
+              T(root,top);G("M -17.8,1 Q 0,-17 17.8,1",charcoal,4.5);Pop();
+              d.PushClip(limb);
+              T(x,y);R(grip*64);
+              G("M -185,-160 L 185,-160 L 185,-11 Q 0,-5 -185,-11 Z",charcoal);
+              L("M -26,-10 Q 0,-5 26,-10",3.3);
+              if(y-top>31)E(gold,sign*9,-16,2.8,2.8);
+              Pop(4);
+          }
+          if(lift>.001){
+           d.PushOpacity(lift);T(root,top);G("M -17.8,0 C -17.8,-19 17.8,-19 17.8,0",Boss?bone:milk,4.5);Pop(2);
+          }
+          T(x,y);R(-sign*4+42*grip);S(1+a*.04,1-.055*a);
+          L("M -6,14.4 Q -8,10 -6,7 M 6,14.4 Q 4,10 6,7",3.1);
+          Pop(3);
+        }
+
+
+        static readonly Brush burgundy=B("AD3545"), charcoal=B("393442"), ribbon=B("C04346"), scar=B("DE7464"), amber=B("FFC862"), lapel=B("635A6C"), bone=B("FFF3DB");
+        bool Boss {get{return Sim.Gender!="dango";}}
+        void Hat(){
+            T(-8+2*sway,81-bounce*5); R(-10-2*sway+beat*2);
+            G("M -44,-5 L -36,-48 C -34,-61 -18,-50 -3,-50 C 9,-50 29,-63 33,-49 L 44,-3 Z",charcoal,5);
+            G("M -40,-29 Q 2,-20 39,-29 L 42,-9 Q 1,-1 -43,-10 Z",burgundy,3);
+            G("M -62,-11 Q -36,-6 0,-8 Q 41,-8 61,-15 C 70,-17 71,-8 63,-4 C 38,8 -37,9 -63,-1 Q -71,-8 -62,-11 Z",coat,4.6);
+            G("M -20,-42 Q -2,-33 20,-44 Q 3,-27 -20,-42 Z",lapel);
+            G("M 22,-26 L 29,-19 L 22,-11 L 15,-18 Z",gold,2.4);
+            Pop(2);
+        }
+        void BossFace(){
+            T(4*sway,163+beat*3-3*breath-joy*2+dip*31+gazeY*2); R(1.7*sway);
+            // A single stylised notch, interrupted by the lid.
+            G("M 66,-47 L 57,-18 L 61,-19 L 31,34 L 39,5 L 34,6 Z",scar);
+            for(int side=-1;side<=1;side+=2){
+                S(side,1);
+                E(peach,72,16,12,5);
+                L("M 98,10 L 123,3 M 99,21 L 124,23",4.6);
+                T(43,-1+work*3);
+                if(joy>.46 || blink>.8) {
+                    if(joy>.46)L("M -15,1 Q 1,-12 15,-2",6);
+                    else L("M -13,1 Q 0,6 15,-3",5.5);
+                } else {
+                    S(1,Math.Max(.08,1-blink));
+                    const string lid="M -16,-2 C -15,15 13,17 15,-9 Z";
+                    G(lid,amber,3.6);
+                    d.PushClip(PathOf(lid));
+                    E(ink,side*(gazeX*4+sway*1.6)-2,0+gazeY*2,6.1,10.5); Pop();
+                    L("M -17,-2 Q -1,-4 19,-10",5.3);
+                    Pop();
+                }
+                Pop(2);
+            }
+            G("M -6,4 Q 0,2 6,4 L 0,9 Z",ink,2.8);
+            if(open>.2){
+                T(0,12);S(1,open);
+                G("M -13,0 Q -2,30 14,-3 Z",rose,3.9);
+                Pop(2);
+            }
+            G("M 7,13 L 12,22 L 17,9 Z",milk,2.65);
+            L("M -14,14 Q -6,15 0,10 Q 12,17 22,6",4.6);
+            Pop(2);
+        }
+        void Suit(){
+            G("M -103,212 Q -73,203 -43,209 L -11,251 L 11,251 L 43,209 Q 73,203 103,212 L 101,288 L -103,288 Z",charcoal);
+            G("M -83,208 L -55,195 L -28,232 L -76,226 L -65,216 Z M 83,208 L 55,195 L 28,232 L 76,226 L 65,216 Z",lapel,3.4);
+            G("M -11,215 L 11,215 L 6,226 L 12,244 L 0,255 L -12,244 L -6,226 Z",ribbon,3);
+            L("M -5,226 L 5,226",2.8);
+            E(gold,-75,214,4.2,4.2,1.8);
+        }
+
+
         DrawingGroup keyboardDrawing;
         TranslateTransform[] keyOffsets;
         GeometryDrawing[] keyFaces;
-        static readonly Geometry deck=Shape("M 14,35.3 L 41.3,35.3 L 43,47.1 L 12.3,47.1 Z"),deckEdge=Shape("M 12.3,47.1 L 43,47.1 L 42.8,48.1 L 12.5,48.1 Z");
-        readonly Brush deckShadow=Ink("#b0aea5");
-        readonly Brush calico=Ink("#cf9154"),eyeWhite=Ink("#c6c5a9");
-        readonly FormattedText sleepy=new FormattedText("z",System.Globalization.CultureInfo.InvariantCulture,FlowDirection.LeftToRight,new Typeface("Segoe UI"),3,Brushes.SlateGray);
-        void Palette() {
-            if(keyLabels==null){keyLabels=new FormattedText[CatSim.Keys.Length];for(int i=0;i<keyLabels.Length;i++) {
-                string label=CatSim.Keys[i].Label;switch(label){case "SPACE":label="";break;case "BACK":label="Bk";break;case "ENTER":label="Enter";break;case "RSHIFT":case "SHIFT":label="Shift";break;case "CAPS":label="Caps";break;case "CTRL":label="Ctrl";break;case "RALT":case "ALT":label="Alt";break;}
-                keyLabels[i]=new FormattedText(label,System.Globalization.CultureInfo.InvariantCulture,FlowDirection.LeftToRight,new Typeface("Segoe UI"),label.Length>2?.62:.78,ink);
-            }}
-            if(skin==Sim.Gender)return;skin=Sim.Gender;def=CatDef.All[skin];
-            var coat=new LinearGradientBrush(ColorOf(def.belly),ColorOf(def.fur),90){MappingMode=BrushMappingMode.Absolute,StartPoint=new Point(27.4,12),EndPoint=new Point(27.4,41)};coat.Freeze();
-            fur=coat;cream=Ink(def.belly);shade=Ink(def.furS);
-            faceFur=fur;
-            Color iris=ColorOf(def.eye),deep=Color.FromRgb((byte)(iris.R*.65),(byte)(iris.G*.78),(byte)(iris.B*.8));
-            eye=Glow(iris,deep,new Point(.45,.85));
-            eyeSocket=Glow(Color.FromArgb(32,48,36,30),Color.FromArgb(0,48,36,30),new Point(.5,.35));
-            eyeGlass=Fade("#30181722","#00181722");eyelid=Line(Ink("#8052443b"),.11);
-            pointMask=Glow(ColorOf(def.furS),Color.FromArgb(0,100,82,66),new Point(.5,.5));
-            var mc=(Color)ColorConverter.ConvertFromString(def.muzzle);mc.A=90;softMuzzle=Glow(mc,Color.FromArgb(0,mc.R,mc.G,mc.B),new Point(.5,.5));
-            paw=Ink(def.pattern=="point"?def.furS:def.paw);arm=Fade(def.fur,def.pattern=="point"?def.furS:def.paw);
-            curledTail=null;
-            handoverNearLeg=Line(fur,3.1);handoverFarLeg=Line(shade,2.7);
-            outline=Line(Ink("#6051463f"),.16);detail=Line(Ink("#b051463f"),.18);stripePen=Line(shade,.7);keyMark=Line(ink,.12);tailPen=Line(shade,1.8);
-            Color root=(Color)ColorConverter.ConvertFromString(def.fur), chest=(Color)ColorConverter.ConvertFromString(def.belly), tip=(Color)ColorConverter.ConvertFromString(def.pattern=="point"?def.furS:def.paw);
-            root=Color.FromRgb((byte)((root.R+chest.R)/2),(byte)((root.G+chest.G)/2),(byte)((root.B+chest.B)/2));
-            Color fade=root;fade.A=0;
-            for(int i=0;i<2;i++) {
-                var brush=new LinearGradientBrush {MappingMode=BrushMappingMode.Absolute};
-                brush.GradientStops.Add(new GradientStop(fade,0));brush.GradientStops.Add(new GradientStop(root,.32));brush.GradientStops.Add(new GradientStop(tip,1));
-                forelegs[i]=brush;forelegPens[i]=new Pen(brush,3.5){StartLineCap=PenLineCap.Round,EndLineCap=PenLineCap.Round};
-            }
-        }
-        protected override void OnRender(DrawingContext dc) {
-            if(Sim==null)return;Palette();dc.PushTransform(new ScaleTransform(Unit,Unit));
-            if(HandoverActor){DrawHandover(dc,CatSim.Now());dc.Pop();return;}
-            if(!Arms && Sim.Commuting) {
-                // The schedule uses the same four-paw rig as coat handovers, without extra actors or timers.
-                SidePose=Sim.CommuteSide;WalkPhase=Sim.CommutePhase;WalkWeight=Sim.CommuteWeight;
-                FacingRight=Sim.CommuteFacingRight;ArchPose=ArchGather=TailArch=TalkPose=0;
-                Point gaze=Sim.EyeTarget;
-                LookOverride=new Point((FacingRight?1:-1)*SidePose*.85+gaze.X*(1-SidePose),gaze.Y*(1-SidePose));
-                dc.PushTransform(new TranslateTransform(Sim.VisualX-27,0));
-                dc.PushTransform(new RotateTransform(Sim.CommuteLean*(1-SidePose),27.4,40));
-                DrawHandover(dc,CatSim.Now());dc.Pop();dc.Pop();dc.Pop();return;
-            }
-            LookOverride=null;
-            if(Sim.NoonPose) {
-                if(Arms)DrawNoonFront(dc);else DrawNoonBody(dc,CatSim.Now());
-                dc.Pop();return;
-            }
-            if(Arms) {
-                dc.PushTransform(new TranslateTransform(-Sim.VisualCamera,0));
-                if(!HideDesk && Sim.VisualCamera<56)Desk(dc);
-                dc.Pop();
-                if(Sim.VisualMode=="seat" && !HidePaws) {
-                    dc.PushTransform(new TranslateTransform(-Sim.VisualCamera,0));
-                    Pose p=Sim.VisualPose;
-                    Arm(dc,false,Sim.SmoothInput?Sim.SmoothLeft:new Point(p.plx,p.ply));
-                    Arm(dc,true,Sim.SmoothInput?Sim.SmoothRight:new Point(p.prx,p.pry));
-                    if(p.mug)dc.DrawRoundedRectangle(orange,outline,new Rect(p.plx-1,p.ply+7,3,3),.6,.6);
-                    dc.Pop();
+        Brush[] restingKeys;
+        void CacheKeyboard(){
+            if(keyboardDrawing!=null)return;
+            int count=CatSim.Keys.Length;
+            keyboardDrawing=new DrawingGroup();
+            keyOffsets=new TranslateTransform[count];keyFaces=new GeometryDrawing[count];restingKeys=new Brush[count];
+            DrawingContext parent=d;
+            using(d=keyboardDrawing.Open()){
+                E(shadow,3,354,136,10);
+                G("M -110,251 Q -109,246 -104,246 L 104,246 Q 110,246 111,252 L 124,339 Q 126,354 117,354 L -117,354 Q -126,354 -124,339Z",peach,4.1);
+                G("M -110,251 Q -109,246 -104,246 L 104,246 Q 110,246 111,252 L 124,339 Q 125,345 117,345 L -117,345 Q -125,345 -124,339Z",sand,3.6);
+                Pen sep=P(separator,1.8);
+                for(int j=0;j<count;j++){
+                    var key=CatSim.Keys[j];double x=(key.X-27.6)*8,y=key.Y*8-36;
+                    Brush cap=key.Width>1.9?peach:milk;
+                    if(key.Label=="SPACE"||key.Label.StartsWith("F")&&key.Label.Length>1&&key.Label.Length<4&&j%3==0)cap=mint;
+                    if(key.Label=="ESC"||key.Label=="ENTER")cap=candy;
+                    if(key.Label=="BACK"||key.Label=="WIN")cap=gold;
+                    restingKeys[j]=cap;
+                    var shape=new RectangleGeometry(new Rect(x+.5,y+1,key.Width*8-1,10),2.9,2.9);shape.Freeze();
+                    keyFaces[j]=new GeometryDrawing(cap,sep,shape);
+                    keyOffsets[j]=new TranslateTransform();
+                    d.PushTransform(keyOffsets[j]);d.DrawDrawing(keyFaces[j]);Pop();
                 }
-            } else if(Sim.VisualMode!="none") {
-                double now=CatSim.Now(), walk=Sim.VisualMode=="stand"?Math.Sin(now/130)*.45:0;
-                double x=Sim.VisualMode=="seat"?-Sim.VisualCamera:Sim.VisualMode=="bed"?0:Sim.VisualX-27.5;
-                dc.PushTransform(new TranslateTransform(x,walk));
-                dc.PushTransform(new RotateTransform(Sim.MouseLeanAngle,27.4,40));
-                if(Sim.VisualMode=="bed") {dc.PushTransform(new ScaleTransform(1,.72,27,39));}
-                Tail(dc,now);
-                dc.DrawGeometry(fur,outline,BodyShape());dc.DrawGeometry(cream,null,BodyEllipse(27.4,34.7,5.4,5.2));
-                if(def.pattern=="cow"||def.pattern=="calico")dc.DrawGeometry(shade,null,BodyEllipse(21.2,34.8,1.5,2.5));
-                dc.DrawEllipse(paw,outline,new Point(22.5,40),2,1);dc.DrawEllipse(paw,outline,new Point(32.3,40),2,1);
-
-                Point neck=Sim.BodyPoint(27.4,24);
-                dc.PushTransform(new TranslateTransform(neck.X-27.4+Math.Max(-.18,Math.Min(.18,Sim.NodX)),neck.Y-24+.8+Math.Max(-.25,Math.Min(1.1,Sim.NodY+Sim.VisualPose.headBob))));Face(dc,now);dc.Pop();
-                if(Sim.VisualMode=="stand") {Arm(dc,false,new Point(24,28+walk),true);Arm(dc,true,new Point(30,28-walk),true);}
-                if(Sim.VisualMode=="bed")dc.Pop();
-                dc.Pop();dc.Pop();
             }
-            dc.Pop();
+            d=parent;
         }
-        static readonly Brush food=Ink("#8b593b"),foodLight=Ink("#bd8652"),bowlInside=Ink("#c6bba8"),mat=Ink("#e8e6dc");
-        static readonly Pen bowlRim=Line(Ink("#d2c6b3"),.55);
-        DrawingGroup foodBowl;
-        Pen curledTail;
-        Point NoonPoint(double x,double y,double sx,double sy,double nap) {
-            Point p=Sim.BodyPoint(x,y);return new Point(p.X+(sx-p.X)*nap,p.Y+(sy-p.Y)*nap-Sim.Breath*.15*nap);
-        }
-        Geometry NoonBody(double n) {
-            var shape=new StreamGeometry();using(var g=shape.Open()) {
-                g.BeginFigure(NoonPoint(22,23.4,30,27,n),true,true);
-                g.BezierTo(NoonPoint(20.8,28,18,26,n),NoonPoint(17.5,31.8,14,32,n),NoonPoint(18,35.8,16,38,n),true,false);
-                g.BezierTo(NoonPoint(18.3,39.6,18,42,n),NoonPoint(22.7,41,25,43,n),NoonPoint(27.5,41,31,42,n),true,false);
-                g.BezierTo(NoonPoint(32.5,41,40,42,n),NoonPoint(36.5,39.7,42,36,n),NoonPoint(36.6,35.8,39,31,n),true,false);
-                g.BezierTo(NoonPoint(36.9,31.8,37,27,n),NoonPoint(33.8,28,33,26,n),NoonPoint(33,23.4,30,27,n),true,false);
-                g.BezierTo(NoonPoint(31,20.5,30,27,n),NoonPoint(24,20.5,30,27,n),NoonPoint(22,23.4,30,27,n),true,false);
-            }return shape;
-        }
-        void DrawNoonBody(DrawingContext dc,double now) {
-            double n=Sim.NapMix,m=Sim.MealLower,chew=Sim.MealChew*Sim.MealMix;
-            dc.PushOpacity(n*.7);dc.DrawEllipse(mat,null,new Point(27.4,42.5),16,3);dc.Pop();
-            dc.PushOpacity(1-n);Tail(dc,now);dc.Pop();
-            dc.DrawGeometry(fur,outline,NoonBody(n));
-            dc.PushOpacity(1-n);dc.DrawGeometry(cream,null,BodyEllipse(27.4,34.7,5.4,5.2));dc.Pop();
-            if(def.pattern=="cow"||def.pattern=="calico")dc.DrawEllipse(shade,null,NoonPoint(21.2,34.8,36,32,n),1.5+n,2.5);
-            dc.DrawEllipse(paw,null,new Point(22.5-2*n,40+n),2,1);dc.DrawEllipse(paw,null,new Point(32.3-7*n,40+1.5*n),2,1);
-            Point neck=Sim.BodyPoint(27.4,24);
-            double headY=(neck.Y-24+.8)*(1-n)+14*n+12*m+.7*chew;
-            dc.PushTransform(new TranslateTransform((neck.X-27.4)*(1-n)-5*n+Math.Sin(now/330)*.12*m,headY));
-            dc.PushTransform(new RotateTransform(-12*n+Math.Sin(now/350)*1.8*m,27.4,22));
-            dc.PushTransform(new ScaleTransform(1-.17*n-.04*m,1-.13*n-.12*m,27.4,20));
-            Face(dc,now);dc.Pop();dc.Pop();dc.Pop();
-            if(n>0) {
-                if(curledTail==null)curledTail=Line(shade,3.1);
-                var tail=new StreamGeometry();using(var g=tail.Open()) {
-                    g.BeginFigure(new Point(38,34),false,false);
-                    g.BezierTo(new Point(44,41),new Point(31,45),new Point(27+Math.Sin(now/2200)*.22,40.8),true,false);
-                }dc.PushOpacity(n);dc.DrawGeometry(null,curledTail,tail);dc.Pop();
-                dc.PushOpacity(n*(.35+.35*(.5+.5*Math.Sin(now/1700))));dc.DrawText(sleepy,new Point(38,22-Math.Sin(now/1700)));dc.Pop();
+        void Board(){
+            CacheKeyboard();
+            for(int i=0;i<keyFaces.Length;i++){
+                double push=Sim.KeyDepth(i);
+                if(keyOffsets[i].Y!=push*3)keyOffsets[i].Y=push*3;
+                Brush b=push>.08?(restingKeys[i]==gold?honey:gold):restingKeys[i];
+                if(keyFaces[i].Brush!=b)keyFaces[i].Brush=b;
             }
-        }
-        void CacheFoodBowl() {
-            if(foodBowl!=null)return;
-            foodBowl=new DrawingGroup();using(var d=foodBowl.Open()) {
-                d.DrawEllipse(deckShadow,null,new Point(27.4,43),8.5,1.3);
-                d.DrawRoundedRectangle(keyTop,bowlRim,new Rect(20,36,14.8,6),2.7,2.7);
-                d.DrawEllipse(bowlInside,bowlRim,new Point(27.4,36.1),7.4,2.3);
-                for(int i=0;i<22;i++) {
-                    double x=22+(i%6)*1.9+(i/6%2)*.5,y=35+(i/6)*.63;
-                    d.DrawEllipse(i%3==0?foodLight:food,null,new Point(x,y),.7,.48);
-                }
-                d.DrawEllipse(orange,null,new Point(27.4,40),.9,.65);
-                for(int i=0;i<3;i++)d.DrawEllipse(orange,null,new Point(26.5+i*.9,38.9-Math.Sin(i*Math.PI/2)*.25),.3,.35);
-            }foodBowl.Freeze();
-        }
-        void DrawNoonFront(DrawingContext dc) {
-            double m=Sim.MealMix,n=Sim.NapMix;
-            if(m+n<1 && !HideDesk){dc.PushOpacity(Math.Max(0,1-m-n));Desk(dc);dc.Pop();}
-            if(m>.001) {
-                dc.PushOpacity(m);
-                Arm(dc,false,new Point(18.5,30.5),true);Arm(dc,true,new Point(35.5,30.5),true);
-                CacheFoodBowl();dc.PushTransform(new TranslateTransform(0,(1-m)*9));dc.DrawDrawing(foodBowl);dc.Pop();
-                // A few bounded crumbs, driven by phase rather than allocating particles.
-                if(Sim.MealLower>.7)for(int i=0;i<3;i++) {
-                    double t=((CatSim.Now()/480)+i/3.0)%1;
-                    dc.PushOpacity((1-t)*.7);
-                    dc.DrawEllipse(foodLight,null,new Point(27.4+(i-1)*(2+4*t),35.5-2.2*Math.Sin(Math.PI*t)),.25,.2);dc.Pop();
-                }
-                dc.Pop();
-            }
+            d.DrawDrawing(keyboardDrawing);
+            Point m=Sim.MousePosition;
+            T((m.X-27.6)*8,m.Y*8-36);
+            E(shadow,0,22,25,7);R(14);
+            G("M -19,2 C -19,-31 19,-33 19,2 C 19,31 -19,31 -19,2Z",milk,4.2);
+            L("M 0,9 L 0,20",2.3);Rect(candy,-3.5,4,7,10,3,P(ink,2.2));Pop(2);
         }
 
-        void Curve(StreamGeometryContext g,double x1,double y1,double x2,double y2,double x3,double y3) {
-            g.BezierTo(Sim.BodyPoint(x1,y1),Sim.BodyPoint(x2,y2),Sim.BodyPoint(x3,y3),true,false);
+        double gazeX,gazeY,lastPaint,dip,open;
+        void ReadPose(double now){
+            t=now/1000;
+            double dt=Math.Min(.12,Math.Max(.001,(now-lastPaint)/1000));lastPaint=now;
+            Point look=LookOverride??Sim.EyeTarget;
+            double follow=1-Math.Exp(-dt/.13);
+            gazeX+=(look.X-gazeX)*follow;gazeY+=(look.Y-gazeY)*follow;
+            double l=Sim.KeyAge(false,now),r=Sim.KeyAge(true,now);
+            beat=Math.Max(Bell(l,160,83),Bell(r,160,83));
+            bounce=.66*Math.Max(Bell(l,299,106),Bell(r,299,106))+Sim.FreshLift;
+            work=1-Ramp((Math.Min(l,r)-230)/360);
+            breath=Sim.Breath;
+            joy=Math.Max(Sim.Stretch,Sim.FreshLift);
+            dip=Sim.NoonPose?Sim.MealLower:0;
+            double phase=now%5200;
+            blink=HideBlink?0:Bell(phase,3700,74);
+            if(Sim.NoonPose)blink=Math.Max(blink,Math.Max(Sim.NapMix,Sim.MealGulp));
+            else if(Sim.VisualPose.blink&&Sim.Level>=1)blink=1;
+            else if(Sim.VisualPose.half)blink=Math.Max(blink,.38);
+            if(Sim.VisualPose.happy)joy=Math.Max(joy,.78);
+            sway=Sim.ShoulderX+Sim.SwayX*1.6+Sim.NodX+gazeX*.6+Sin(t*1.63)*.16;
+            open=Math.Max(joy,Math.Max(TalkPose,Sim.NoonPose?Sim.MealChew*dip:Sim.VisualPose.jaw>0?.76:0));
+            if(!Boss&&!Sim.NoonPose)open=Math.Max(open,.51*Bell(now%11400,5000,390));
         }
+        static readonly Dictionary<string,DrawingImage> icons=new Dictionary<string,DrawingImage>();
+        public static FrameworkElement Portrait(string id) {
+            id=CatDef.Resolve(id);DrawingImage icon;
+            if(!icons.TryGetValue(id,out icon)){
+                var view=new FluidPetView{Sim=new CatSim{Gender=id},HideBlink=true};
+                var drawing=new DrawingGroup();
+                using(view.d=drawing.Open()){
+                    view.d.PushClip(new EllipseGeometry(new Point(0,122),126,121));
+                    view.Body();view.Pop();
+                }
+                icon=new DrawingImage(drawing);icon.Freeze();icons[id]=icon;
+            }
+            return new Image {Source=icon,Width=36,Height=33,Stretch=Stretch.Uniform};
+        }
+        void FrontPaws(){
+            Pose pose=Sim.VisualPose;
+            Paw(Sim.SmoothInput?Sim.SmoothLeft:new Point(pose.plx,pose.ply),-1);
+            Paw(Sim.SmoothInput?Sim.SmoothRight:new Point(pose.prx,pose.pry),1);
+        }
+        void Noon(){
+            double meal=Sim.MealMix,nap=Sim.NapMix,amount=meal+nap;
+            if(Arms){
+                if(!HideDesk && amount<.35){T(0,155*Ramp(amount/.35)); Board();Pop();}
+                if(meal>.36) Bowl(Ramp((meal-.36)/.6));
+                return;
+            }
+            E(shadow,0,298,120,9);
+            T(-15*nap,5+12*meal+49*nap+28*dip-3*Sim.MealGulp);
+            S(1,1-.16*nap-.145*meal);
+            if(nap<.77) {d.PushOpacity(1-Ramp(nap/.77));T(0,-44*meal);Tail();Pop(2);}
+            Body();Pop(2);
+            if(nap>.23){
+                d.PushOpacity(Ramp((nap-.23)/.5));
+                G("M 78,230 C 115,215 135,277 85,288 C 63,294 19,294 9,279 C 0,257 40,259 62,258 Q 90,258 78,230 Z",coat,5);
+                Pop();
+            }
+            for(int k=-1;k<=1;k+=2){
+                T(k*(87-64*nap)-46*nap,270+10*nap);
+                E(milk,0,0,21,14,4.4);L("M -7,12 L -7,6 M 5,12 L 5,6",3.6);Pop();
+            }
+        }
+        void Bowl(double show){
+            T(0,142*(1-show));
+            E(peach,0,249,71,18,4);
+            for(int j=-5;j<=5;j++){
+                double h=246+Math.Abs(j)*1.75;
+                if(j==0)h-=Sim.MealChew*6;
+                E(j%2==0?honey:scar,j*11.5,h,8,7,2.9);
+            }
+            G("M -72,249 Q 0,267 72,249 L 62,285 Q 59,297 45,297 L -45,297 Q -59,297 -62,285 Z",Boss?burgundy:candy,4.6);
+            E(milk,0,281,10,6);
+            for(int j=-1;j<=1;j++)E(milk,j*9,269+Math.Abs(j)*3,3.4,4);
+            Pop();
+        }
+        protected override void OnRender(DrawingContext dc){
+            if(Sim==null)return;
+            d=dc;double now=CatSim.Now();
+            try {
+                S(Unit,Unit);
+                bool commute=!Arms&&Sim.Commuting;
+                if(HandoverActor||commute){
+                    if(commute){
+                        SidePose=Sim.CommuteSide;WalkPhase=Sim.CommutePhase;WalkWeight=Sim.CommuteWeight;
+                        FacingRight=Sim.CommuteFacingRight;ArchPose=ArchGather=TailArch=TalkPose=0;
+                        Point gaze=Sim.EyeTarget;
+                        LookOverride=new Point((FacingRight?1:-1)*SidePose*.85+gaze.X*(1-SidePose),gaze.Y*(1-SidePose));
+                        T(Sim.VisualX-27,0);dc.PushTransform(new RotateTransform(Sim.CommuteLean*(1-SidePose),27.4,40));
+                    }
+                    ReadPose(now);DrawHandover(dc,now);if(commute)Pop(2);Pop();return;
+                }
+                LookOverride=null;
+                T(27.6,4.5);S(.125,.125);
+                if(Sim.NoonPose){
+                    ReadPose(now);dc.PushClip(stage);Noon();Pop();
+                } else if(Arms){
+                    T(-Sim.VisualCamera*8,0);
+                    if(!HideDesk && Sim.VisualCamera<56)Board();
+                    if(Sim.VisualMode=="seat"&&!HidePaws)FrontPaws();
+                    Pop();
+                } else if(Sim.VisualMode!="none"){
+                    ReadPose(now);
+                    T((Sim.VisualMode=="seat"?-Sim.VisualCamera:Sim.VisualX-27.5)*8,0);
+                    dc.PushTransform(new RotateTransform(Sim.MouseLeanAngle,0,260));
+                    Tail();Body();
+                    if(Sim.VisualMode!="seat"){
+                        E(milk,-48,278,21,14,4);E(milk,48,278,21,14,4);
+                    }
+                    Pop(2);
+                }
+                Pop(3);
+            } finally {d=null;}
+        }
+        static readonly RectangleGeometry stage=new RectangleGeometry(new Rect(-220,-36,448,400));
+
         Point HandoverPoint(double x,double y,double px,double py) {return HandoverPoint(x,y,px,py,false);}
         Point HandoverPoint(double x,double y,double px,double py,bool grounded) {
             Point seated=Sim.BodyPoint(x,y);
@@ -1907,14 +2064,14 @@ namespace BoneUp
             double stride=step.X*WalkWeight*direction,lift=step.Y*WalkWeight;
             double px=front?32.3:17.7,offset=far?1.9:0,spread=(front?.65:-.65)*ArchPose;
             bool seatedRight=front==FacingRight;
-            Point root=HandoverPoint(seatedRight?31.5:23.3,29,px,28.5-ArchPose*.6);
+            Point root=HandoverPoint(seatedRight?31.5:23.3,29,px,31.8-ArchPose*.6);
             Point foot=HandoverPoint(seatedRight?32.3:22.5,40,px+stride+offset+spread,40-lift,true);
             double bend=direction*(front?-1.3:2.2)*SidePose*(1+lift*.13);
             var g=new StreamGeometry();using(var c=g.Open()) {
                 c.BeginFigure(root,false,false);
                 c.BezierTo(new Point(root.X+bend,root.Y+4.2),new Point(foot.X+bend*.65,foot.Y-3.2),foot,true,false);
             }
-            dc.PushOpacity(far?SidePose*.7:1);dc.DrawGeometry(null,far?handoverFarLeg:handoverNearLeg,g);dc.DrawEllipse(paw,null,foot,1.8,1.05);dc.Pop();
+            dc.PushOpacity(far?SidePose*.7:1);dc.DrawGeometry(null,P(ink,3.8),g);dc.DrawGeometry(null,P(far?sand:milk,2.9),g);dc.DrawEllipse(far?sand:milk,null,foot,1.42,1.32);dc.Pop();
         }
         void DrawHandover(DrawingContext dc,double now) {
             double tailSway=Math.Sin(WalkPhase-.9)*WalkWeight;
@@ -1922,196 +2079,30 @@ namespace BoneUp
                 g.BeginFigure(HandoverPoint(34,37.8,16,29),false,false);
                 g.BezierTo(HandoverPoint(40,39,10,30-TailArch*6+tailSway*.3),HandoverPoint(39,32,10.5+tailSway*.5,19-TailArch*4),
                     HandoverPoint(43,33,7.5+tailSway*1.1,21-TailArch*6+Math.Sin(WalkPhase-1.2)*WalkWeight*.65),true,false);
-            }dc.DrawGeometry(null,tailPen,tail);
+            }dc.DrawGeometry(null,P(ink,3.7),tail);dc.DrawGeometry(null,P(coat,2.55),tail);
             HandoverLeg(dc,false,true);HandoverLeg(dc,true,true);
+            HandoverLeg(dc,false,false);HandoverLeg(dc,true,false);
             var body=new StreamGeometry();using(var g=body.Open()) {
                 g.BeginFigure(HandoverPoint(22,23.4,32.5,22.8),true,true);
                 HandoverCurve(g,20.8,28,17.5,31.8,18,35.8,29,17-ArchPose*3.5,21,17-ArchPose*4,17.2,22);
-                HandoverCurve(g,18.3,39.6,22.7,41,27.5,41,14.4,25,14.6,31,18,33.3);
-                HandoverCurve(g,32.5,41,36.5,39.7,36.6,35.8,23,35,29,34,32.4,31);
+                HandoverCurve(g,18.3,39.6,22.7,41,27.5,41,13.8,25,14.6,34,18,35.2);
+                HandoverCurve(g,32.5,41,36.5,39.7,36.6,35.8,23,37,29,37,32.4,34);
                 HandoverCurve(g,36.9,31.8,33.8,28,33,23.4,35,28,35.5,25,32.5,22.8);
             }
-            dc.DrawGeometry(fur,outline,body);dc.PushClip(body);
-            Point belly=HandoverPoint(27.4,34.7,25.7,31);
-            dc.DrawEllipse(cream,null,belly,5.4+SidePose*1.4,5.2-SidePose*2);
-            if(def.pattern=="cow"||def.pattern=="calico")dc.DrawEllipse(shade,null,HandoverPoint(21.2,34.8,18.5,26),1.5+SidePose,2.5);
-            dc.Pop();HandoverLeg(dc,false,false);HandoverLeg(dc,true,false);
+            dc.DrawGeometry(Boss?charcoal:coat,P(ink,.54),body);
             double direction=FacingRight?1:-1;
             Point neck=Sim.BodyPoint(27.4,24);
-            dc.PushTransform(new TranslateTransform((neck.X-27.4+Math.Max(-.18,Math.Min(.18,Sim.NodX)))*(1-SidePose)+direction*7.1*SidePose,
+            dc.PushTransform(new TranslateTransform((neck.X-27.4+Math.Max(-.18,Math.Min(.18,Sim.NodX)))*(1-SidePose)+direction*(HandoverActor?4.6:7.1)*SidePose,
                 (neck.Y-24+.8+Math.Max(-.25,Math.Min(1.1,Sim.NodY+Sim.VisualPose.headBob)))*(1-SidePose)+SidePose*(1.3+ArchPose*.9+ArchGather*.45+Math.Cos(WalkPhase*2-.65)*WalkWeight*.24)+TalkPose*.23));
             dc.PushTransform(new ScaleTransform(1-.23*SidePose,1-.10*SidePose,27.4,20));
             dc.PushTransform(new RotateTransform(direction*(ArchPose*3+Math.Sin(WalkPhase-.55)*WalkWeight*.9)*SidePose,27.4,24));
-            Face(dc,now);dc.Pop();dc.Pop();dc.Pop();
+            T(27.6,4.5+SidePose*1.5);S(.125-.009*SidePose,.125-.022*SidePose);
+            Body(SidePose);Pop(2);dc.Pop();dc.Pop();dc.Pop();
             if(SidePose<1) {
                 dc.PushOpacity(1-SidePose);
-                Arm(dc,false,Sim.SmoothLeft);Arm(dc,true,Sim.SmoothRight);dc.Pop();
+                T(27.6,4.5);S(.125,.125);FrontPaws();Pop(3);
             }
         }
-        Geometry BodyShape() {
-            var shape=new StreamGeometry();using(var g=shape.Open()) {
-                g.BeginFigure(Sim.BodyPoint(22,23.4),true,true);
-                Curve(g,20.8,28,17.5,31.8,18,35.8);Curve(g,18.3,39.6,22.7,41,27.5,41);
-                Curve(g,32.5,41,36.5,39.7,36.6,35.8);Curve(g,36.9,31.8,33.8,28,33,23.4);
-            }return shape;
-        }
-        Geometry BodyEllipse(double x,double y,double rx,double ry) {
-            const double k=.55228475;var shape=new StreamGeometry();using(var g=shape.Open()) {
-                g.BeginFigure(Sim.BodyPoint(x+rx,y),true,true);
-                Curve(g,x+rx,y+ry*k,x+rx*k,y+ry,x,y+ry);Curve(g,x-rx*k,y+ry,x-rx,y+ry*k,x-rx,y);
-                Curve(g,x-rx,y-ry*k,x-rx*k,y-ry,x,y-ry);Curve(g,x+rx*k,y-ry,x+rx,y-ry*k,x+rx,y);
-            }return shape;
-        }
-        void Tail(DrawingContext dc,double now) {
-            var g=new StreamGeometry();using(var c=g.Open()){c.BeginFigure(new Point(34,37.8),false,false);c.BezierTo(new Point(40,39),new Point(39+Sim.TailAim*.3,32-Sim.TailLift*.6),new Point(43+Sim.TailAim*.75,33-Sim.TailLift),true,false);}dc.DrawGeometry(null,tailPen,g);
-        }
-        void Face(DrawingContext dc,double now) {
-            Pose p=Sim.VisualPose;
-            double elapsed=Math.Min(.08,Math.Max(.001,(now-eyeTime)/1000));Point desiredLook=LookOverride??Sim.EyeTarget;
-            double turnBlend=1-Math.Exp(-elapsed/.22);turnX+=(desiredLook.X-turnX)*turnBlend;turnY+=(desiredLook.Y-turnY)*turnBlend;
-            // The silhouette is rigid and turns about the neck; only subtle feature foreshortening remains.
-            dc.PushTransform(new RotateTransform(turnX*1.1,27.4,25));
-            double farLeft=Math.Max(0,-turnX),farRight=Math.Max(0,turnX);
-            for(int ear=0;ear<2;ear++) {
-                dc.PushClip(ear==0?leftEarClip:rightEarClip);
-                dc.PushTransform(new RotateTransform(ear==0?Sim.LeftEar:Sim.RightEar,ear==0?22:33,14));
-                dc.DrawGeometry(shade,outline,ears);dc.DrawGeometry(pink,null,innerEars);dc.Pop();dc.Pop();
-            }dc.DrawGeometry(faceFur,null,head);
-            dc.PushClip(head);
-            if(def.pattern=="point") {dc.DrawEllipse(pointMask,null,new Point(27.4,19.3),8.2,5.4);}
-            if(def.pattern=="cow"||def.pattern=="calico") {dc.DrawEllipse(shade,null,new Point(21.6,15),3.3,4.2);if(def.pattern=="calico")dc.DrawEllipse(calico,null,new Point(33.4,15.2),2.7,3.8);}
-            if(def.pattern=="tabby"||def.pattern=="curl") {
-                var stripe=stripePen;for(int i=0;i<3;i++)dc.DrawLine(stripe,new Point(25.2+i*2,11.4),new Point(25.5+i*1.8,14.2));
-                dc.DrawLine(stripe,new Point(18.3,19.6),new Point(20.4,20.1));dc.DrawLine(stripe,new Point(34.4,20.1),new Point(36.6,19.6));
-            }
-            dc.Pop();
-            dc.PushTransform(new TranslateTransform(turnX*.1,turnY*.12));
-            dc.DrawEllipse(softMuzzle,null,new Point(27.4+turnX*.22,22.1+turnY*.1),3-Math.Abs(turnX)*.08,1.8);
-            double dt=Math.Min(.08,Math.Max(.001,(now-eyeTime)/1000));eyeTime=now;
-            Point target=LookOverride??Sim.EyeTarget;double follow=1-Math.Exp(-dt/.16);
-            gazeX+=(target.X-gazeX)*follow;gazeY+=(target.Y-gazeY)*follow;
-            double phase=now%(5700+Sim.LifeCalm*1200+Sim.RestEase*1800);
-            double blink=phase<240?Math.Pow(Math.Sin(Math.PI*phase/240),2):0;
-            double desired=Sim.VisualMode=="bed" || (p.blink && Sim.Level>.8)?1:p.half?.14:0;
-            desired=Math.Max(desired,Sim.Stretch*.8+Sim.RestEase*.12);
-            if(Sim.NoonPose)desired=Math.Max(Sim.NapMix,Sim.MealLower*.3);
-            eyeClose+=(desired-eyeClose)*(1-Math.Exp(-dt/.10));
-            double close=Math.Max(blink,eyeClose);
-            for(int i=0;i<2;i++) {
-                double far=i==0?farLeft:farRight;
-                double x=27.4+(i==0?-3.95:3.95)*(1-far*.06);
-                dc.PushTransform(new TranslateTransform(x,18.7+far*.03));
-                dc.PushTransform(new ScaleTransform(1-far*.06,1-far*.03));
-                dc.DrawEllipse(eyeSocket,null,new Point(0,-.05),3.45,2.95);
-                if(p.happy || close>.94)dc.DrawGeometry(null,eyelid,closedEye);
-                else {
-                    dc.PushTransform(new ScaleTransform(1,1-close*.94));
-                    dc.PushClip(eyeShape);
-                    dc.DrawGeometry(eyeWhite,null,eyeShape);
-                    dc.DrawEllipse(eye,null,new Point(gazeX*.4,gazeY*.3),3.03,2.8);
-                    dc.DrawEllipse(black,null,new Point(gazeX,gazeY+.1),1.67,2.13);
-                    dc.DrawRectangle(eyeGlass,null,new Rect(-3.3,-2.8,6.6,2.7));
-                    dc.DrawEllipse(white,null,new Point(-.65+gazeX*.3,-1.04+gazeY*.2),.43,.53);
-                    dc.DrawEllipse(white,null,new Point(.63+gazeX*.3,1.12+gazeY*.2),.13,.13);
-                    dc.Pop();dc.DrawGeometry(null,eyelid,upperLid);dc.Pop();
-                }
-                dc.Pop();dc.Pop();
-            }
-            dc.PushTransform(new TranslateTransform(turnX*.25,turnY*.1));
-            dc.PushTransform(new ScaleTransform(.8,.8,27.4,21.8));
-            dc.DrawGeometry(pink,null,noseShape);
-            if(p.jaw>0) {double opening=Sim.Scene=="lunch"?.12+.22*Sim.MealChew:HandoverActor?Math.Max(.15,TalkPose):1;dc.DrawEllipse(black,null,new Point(27.4,23),1.1,1.45*opening);dc.DrawEllipse(pink,null,new Point(27.4,23+.7*opening),.65,.35*opening);}
-            else dc.DrawGeometry(null,eyelid,mouthShape);
-            if(p.lick)dc.DrawEllipse(pink,null,new Point(26.7,23.1),.42,.65);dc.Pop();dc.Pop();
-            for(int i=0;i<2;i++){dc.DrawLine(detail,new Point(20.2,21.5+i),new Point(16.7+farLeft*.3,21+i*1.8));dc.DrawLine(detail,new Point(34.7,21.5+i),new Point(38-farRight*.3,21+i*1.8));}
-            dc.Pop();dc.Pop();
-            if(!Sim.NoonPose && (Sim.Level>=1||Sim.VisualMode=="bed"))dc.DrawText(sleepy,new Point(38,9-Math.Sin(now/1000)));
-        }
-        void CacheKeyboard() {
-            if(keyboardDrawing!=null)return;
-            keyboardDrawing=new DrawingGroup();keyOffsets=new TranslateTransform[CatSim.Keys.Length];keyFaces=new GeometryDrawing[CatSim.Keys.Length];
-            var baseDrawing=new DrawingGroup();using(var d=baseDrawing.Open()) {
-                d.DrawGeometry(deckShadow,null,deckEdge);d.DrawGeometry(keyBase,outline,deck);
-            }baseDrawing.Freeze();keyboardDrawing.Children.Add(baseDrawing);
-            for(int slot=0;slot<CatSim.Keys.Length;slot++) {
-                CatSim.KeySpec key=CatSim.Keys[slot];
-                var shadow=new DrawingGroup();using(var d=shadow.Open()) {
-                    d.PushTransform(new TranslateTransform(0,.28));d.DrawGeometry(deckShadow,null,key.Top);d.Pop();
-                }shadow.Freeze();keyboardDrawing.Children.Add(shadow);
-                var face=new DrawingGroup();keyOffsets[slot]=new TranslateTransform();face.Transform=keyOffsets[slot];
-                keyFaces[slot]=new GeometryDrawing(keyTop,null,key.Top);face.Children.Add(keyFaces[slot]);
-                var label=new DrawingGroup();using(var d=label.Open()) {
-                    var text=keyLabels[slot];d.PushTransform(new RotateTransform(180,key.X+key.Width/2,key.Y+.71));
-                    d.DrawText(text,new Point(key.X+(key.Width-text.Width)/2,key.Y+(1.42-text.Height)/2));d.Pop();
-                }label.Freeze();face.Children.Add(label);keyboardDrawing.Children.Add(face);
-            }
-        }
-        void Desk(DrawingContext dc) {
-            CacheKeyboard();
-            // Retain deck, shadows and glyphs. Only pressed key offsets and fills change per frame.
-            for(int slot=0;slot<CatSim.Keys.Length;slot++) {
-                double depth=Sim.KeyDepth(slot)*.55;
-                if(keyOffsets[slot].Y!=depth)keyOffsets[slot].Y=depth;
-                Brush fill=depth>.08?orange:keyTop;
-                if(keyFaces[slot].Brush!=fill)keyFaces[slot].Brush=fill;
-            }
-            dc.DrawDrawing(keyboardDrawing);
-            if(Sim.VisualBowl>0) {
-                dc.DrawRoundedRectangle(cream,outline,new Rect(23.5,34,8,3),1.4,1.4);
-                dc.DrawEllipse(Sim.VisualBowl==1?calico:shade,outline,new Point(27.5,34),4,1);
-
-            }
-            Point mouse=Sim.MousePosition;double mx=mouse.X-1,my=mouse.Y-1;
-            dc.PushTransform(new RotateTransform(188,mouse.X,mouse.Y));
-            dc.DrawEllipse(keyTop,outline,new Point(mx+1,my+1),1.65,2.2);dc.DrawLine(detail,new Point(mx+1,my-.9),new Point(mx+1,my+.6));
-            dc.DrawRoundedRectangle(CatSim.Now()-Sim.InputClickAt<130?orange:shade,null,new Rect(mx+.75,my-.4,.5,.9),.2,.2);dc.Pop();
-
-        }
-        // Reuse contour buffers: mouse posing must not add per-frame array allocations.
-        readonly Point[] legOuter=new Point[25],legInner=new Point[25];
-        static readonly double[] legTaper=BuildLegTaper();
-        static double[] BuildLegTaper() {
-            var w=new double[25];for(int i=0;i<w.Length;i++)w[i]=1.08+1.15*Math.Pow(1-i/24.0,1.5);return w;
-        }
-        void Arm(DrawingContext dc,bool right,Point p,bool local=false) {
-            double grip=right||local?0:Sim.MouseGrip;
-            Point start=Sim.BodyPoint(right?32:22.7+.8*grip,right?28.5:28.5-2*grip);
-            if(!local)start=Sim.MouseBodyPoint(start);
-            Point end=new Point(p.X+.5,p.Y+10);
-            Point c1=new Point(start.X+(right?1:-1)*(1-grip)-3.9*grip,start.Y+3-.5*grip);
-            Point c2=new Point(end.X+3.7*grip,end.Y-3+1.4*grip);
-            Point wrist=new Point(end.X,end.Y-.25*grip);
-            int side=right?1:0;forelegs[side].StartPoint=start;forelegs[side].EndPoint=end;
-            var curve=new StreamGeometry();
-            if(grip<.001) {
-                using(var g=curve.Open()){g.BeginFigure(start,false,false);g.BezierTo(c1,c2,wrist,true,false);}
-                dc.DrawGeometry(null,forelegPens[side],curve);
-            } else {
-                // Blend continuously from the typing leg to A's tapered, diagonal foreleg.
-                for(int i=0;i<=24;i++) {
-                    double t=i/24.0,u=1-t;
-                    Point q=new Point(u*u*u*start.X+3*u*u*t*c1.X+3*u*t*t*c2.X+t*t*t*wrist.X,
-                        u*u*u*start.Y+3*u*u*t*c1.Y+3*u*t*t*c2.Y+t*t*t*wrist.Y);
-                    Vector d=new Vector(3*u*u*(c1.X-start.X)+6*u*t*(c2.X-c1.X)+3*t*t*(wrist.X-c2.X),
-                        3*u*u*(c1.Y-start.Y)+6*u*t*(c2.Y-c1.Y)+3*t*t*(wrist.Y-c2.Y));
-                    if(d.LengthSquared<.000001)d=new Vector(-1,1);d.Normalize();
-                    double w=1.75+(legTaper[i]-1.75)*grip;Vector n=new Vector(-d.Y*w,d.X*w);
-                    legOuter[i]=q+n;legInner[i]=q-n;
-                }
-                using(var g=curve.Open()) {
-                    g.BeginFigure(legOuter[0],true,true);
-                    for(int i=1;i<=24;i++)g.LineTo(legOuter[i],true,false);
-                    for(int i=24;i>=0;i--)g.LineTo(legInner[i],true,false);
-                }
-                dc.DrawGeometry(forelegs[side],null,curve);
-            }
-            double click=CatSim.Now()-Sim.InputClickAt;
-            double press=click>=0&&click<180?Math.Sin(Math.PI*click/180)*.12*grip:0;
-            Point center=new Point(end.X,end.Y-.2+press);
-            dc.PushTransform(new RotateTransform(8*grip,center.X,center.Y));
-            dc.DrawEllipse(paw,null,center,1.6-.2*grip,1.15-.13*grip);dc.Pop();
-        }
-
     }
     public class CatWindow : Window
     {
@@ -2128,7 +2119,7 @@ namespace BoneUp
         readonly Border handoverCaption=new Border {CornerRadius=new CornerRadius(9),Padding=new Thickness(9,6,9,6),IsHitTestVisible=false,Visibility=Visibility.Collapsed};
         readonly TextBlock handoverWords=new TextBlock {FontSize=12,TextWrapping=TextWrapping.Wrap,TextAlignment=TextAlignment.Center};
         public bool HandoverRunning {get{return incomingCat!=null;}}
-        // the glass ball, and what's inside it
+        // Desktop stage and controls
 
         readonly Grid ball = new Grid();
         readonly Canvas plate = new Canvas();
@@ -2144,12 +2135,11 @@ namespace BoneUp
         readonly TextBlock bubbleTitle = new TextBlock(), bubbleSub = new TextBlock();
         readonly Button focusBtn = new Button(), statsBtn = new Button();
         readonly Canvas hud = new Canvas();
-        readonly System.Windows.Shapes.Path[] bandEdges = new System.Windows.Shapes.Path[2], bands = new System.Windows.Shapes.Path[2];
         readonly Viewbox timeBox = new Viewbox { StretchDirection = StretchDirection.DownOnly };
         readonly Border timeChip = new Border { CornerRadius = new CornerRadius(8), Padding = new Thickness(3, 0, 3, 0) };
-        static readonly Color Graphite = Argb(245, 250, 249, 245);
+        static readonly Color Graphite = Argb(253, 255, 252, 246);
         static SolidColorBrush HudBrush(Color color) {var brush=new SolidColorBrush(color);brush.Freeze();return brush;}
-        static readonly Brush hudOrange=HudBrush(Color.FromRgb(217,119,87)),hudWarning=HudBrush(Color.FromRgb(166,78,54));
+        static readonly Brush hudOrange=HudBrush(Color.FromRgb(255,73,0)),hudWarning=HudBrush(Color.FromRgb(166,78,54));
         static readonly Brush hudInk=HudBrush(Color.FromRgb(20,20,19)),hudInactive=HudBrush(Color.FromRgb(120,118,110));
         static readonly Brush hudRest=HudBrush(Color.FromRgb(105,125,90)),hudAway=HudBrush(Color.FromRgb(105,125,140)),hudFresh=HudBrush(Color.FromRgb(105,139,99));
         static readonly Brush hudGraphite=HudBrush(Graphite),hudEmpty=HudBrush(Argb(210,232,230,220));
@@ -2200,46 +2190,43 @@ namespace BoneUp
             Topmost = true; ShowInTaskbar = false; ResizeMode = ResizeMode.NoResize; ShowActivated = false;
             SizeToContent = SizeToContent.WidthAndHeight; Title = "BoneUp Cat";
 
-            BuildBall();
+            BuildStage();
 
             // speech bubble
-            bubble.Background = new SolidColorBrush(Color.FromRgb(250,249,245)); bubble.BorderBrush = new SolidColorBrush(Color.FromRgb(20, 17, 24)); bubble.BorderThickness = new Thickness(2);
-            bubble.Padding = new Thickness(9, 5, 9, 5); bubble.HorizontalAlignment = HorizontalAlignment.Center; bubble.Opacity = 0; bubble.IsHitTestVisible = false;
+            bubble.Background = new SolidColorBrush(Color.FromRgb(250,249,245)); bubble.BorderBrush = HudBrush(Argb(255,221,207,187)); bubble.BorderThickness = new Thickness(1); bubble.CornerRadius=new CornerRadius(14);bubbleTitle.Foreground=hudInk;
+            bubble.Padding = new Thickness(14, 7, 14, 7); bubble.HorizontalAlignment = HorizontalAlignment.Center; bubble.Opacity = 0; bubble.IsHitTestVisible = false;
             StackPanel bs = new StackPanel();
-            bubbleTitle.FontFamily = new FontFamily("Consolas, Microsoft YaHei UI"); bubbleTitle.FontWeight = FontWeights.Bold; bubbleTitle.FontSize = 12;
+            bubbleTitle.FontFamily = new FontFamily("Microsoft YaHei UI"); bubbleTitle.FontWeight = FontWeights.Bold; bubbleTitle.FontSize = 12;
             bubbleSub.FontFamily = new FontFamily("Microsoft YaHei UI"); bubbleSub.FontSize = 11; bubbleSub.Foreground = new SolidColorBrush(Color.FromRgb(91, 85, 96));
             bs.Children.Add(bubbleTitle); bs.Children.Add(bubbleSub); bubble.Child = bs;
             Grid bubbleHost = new Grid(); bubbleHost.Height = 58; bubbleHost.Children.Add(bubble); bubble.VerticalAlignment = VerticalAlignment.Bottom;
 
-            // the controls hug the ball: sitting clock on the left arc, buttons on the right one
-            for (int i = 0; i < 2; i++)
-            {
-                bandEdges[i] = new System.Windows.Shapes.Path { Stroke = new SolidColorBrush(Argb(210, 232, 230, 220)), StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round, IsHitTestVisible = false };
-                bands[i] = new System.Windows.Shapes.Path { Stroke = new SolidColorBrush(Argb(170, 176, 174, 165)), StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round, Cursor = Cursors.SizeAll };
-                bands[i].MouseLeftButtonDown += OnDown;
-                hud.Children.Add(bandEdges[i]); hud.Children.Add(bands[i]);
-            }
+            // The timer and all actions share a single floating control strip.
+            var dock=new Border {Width=268,Height=54,CornerRadius=new CornerRadius(18),Background=hudGraphite,
+                BorderBrush=HudBrush(Argb(225,225,213,198)),BorderThickness=new Thickness(1)};
+            dock.MouseLeftButtonDown+=OnDown;
+            hud.Children.Add(dock);
             for (int i = 0; i < 20; i++) { cells[i] = new System.Windows.Shapes.Path { IsHitTestVisible = false }; hud.Children.Add(cells[i]); }
-            timeText.FontFamily = new FontFamily("Consolas"); timeText.FontWeight = FontWeights.Bold; timeText.FontSize = 11;
+            timeText.FontFamily = new FontFamily("Segoe UI, Microsoft YaHei UI"); timeText.FontWeight = FontWeights.SemiBold; timeText.FontSize = 16;
             timeText.TextAlignment = TextAlignment.Center; timeText.Background = Brushes.Transparent; timeText.Cursor = Cursors.Hand;
-            timeText.ToolTip="连续久坐时长";
+            timeText.ToolTip="连续久坐时长 · 点击调整提醒间隔";
             timeText.MouseLeftButtonDown += (s, e) => { e.Handled = true; TogglePanel(ivlPanel); };
             timeBox.Child = timeText; timeChip.Child = timeBox; timeChip.Background = hudGraphite; hud.Children.Add(timeChip);
             // speaker: always visible, one click = mute / focus mode
-            ArcBtnInit(focusBtn, 10); focusBtn.FontFamily = new FontFamily("Segoe UI Emoji, Segoe UI Symbol");
-            focusBtn.ToolTip = "Volume / Focus";
+            InitAction(focusBtn, 16); focusBtn.FontFamily = new FontFamily("Segoe MDL2 Assets");
+            focusBtn.ToolTip = "音量与专注模式";
             focusBtn.Click += delegate { TogglePanel(volPanel); };
             hud.Children.Add(focusBtn);
-            ArcBtnInit(standBtn, 12); standBtn.FontFamily = new FontFamily("Consolas, Microsoft YaHei UI"); standBtn.FontWeight = FontWeights.Bold;
+            InitAction(standBtn, 16); standBtn.FontFamily = new FontFamily("Segoe UI, Microsoft YaHei UI"); standBtn.FontWeight = FontWeights.Bold;
             standBtn.Content = "UP"; standBtn.ToolTip = "单击归零并开始新一轮久坐计时";standBtn.Foreground=Brushes.White;
             standBtn.RenderTransformOrigin=new Point(.5,.5);standBtn.RenderTransform=upButtonScale;
             timeChip.RenderTransformOrigin=new Point(.5,.5);timeChip.RenderTransform=resetTimeScale;
             standBtn.Click += delegate {Sim.StandUp();lastHud=0;};
             hud.Children.Add(standBtn);
             // chart: the day / week / month summary, no tray menu needed
-            ArcBtnInit(statsBtn, 10); statsBtn.FontFamily = new FontFamily("Segoe UI Emoji, Segoe UI Symbol");
+            InitAction(statsBtn, 16); statsBtn.FontFamily = new FontFamily("Segoe MDL2 Assets");
             statsBtn.Background = hudGraphite; statsBtn.Foreground = hudInk;
-            statsBtn.Content = "\U0001F4CA"; statsBtn.ToolTip = "Day / Week / Month";
+            statsBtn.Content = "\uE9D2"; statsBtn.ToolTip = "查看日、周、月总结";
             statsBtn.Click += delegate { app.OpenStats(); };
             hud.Children.Add(statsBtn);
 
@@ -2292,7 +2279,7 @@ namespace BoneUp
         bool CanHandover {get{return Sim.Active && !Sim.Previewing && Sim.VisualMode=="seat" && Math.Abs(Sim.VisualCamera)<.01 && (Sim.Scene=="work"||Sim.Scene=="overtime");}}
         public void ChangeBreed(string breed)
         {
-            if(!CatDef.All.ContainsKey(breed))breed="maine";
+            breed=CatDef.Resolve(breed);
             if(HandoverRunning){pendingBreed=breed==handoverTarget?null:breed;return;}
             if(breed==Sim.Gender)return;
             if(!CanHandover){Sim.Gender=breed;return;}
@@ -2355,7 +2342,9 @@ namespace BoneUp
             incomingCat.Opacity=1-join;
             if(t>=6){Sim.Gender=handoverTarget;fluidBody.Opacity=join;fluidArms.HidePaws=false;}
             if(newTalk||oldTalk) {
-                handoverWords.Text=newTalk?"喵！你又霸占键盘！":"哈！你敲得还没我快！";
+                handoverWords.Text=newTalk
+                    ?(handoverTarget=="scar"?"这片键盘，归我了。":"老大，该我值班啦！")
+                    :(Sim.Gender=="scar"?"行。小鱼干留下。":"哼！别碰我的橘子！");
                 handoverCaption.Visibility=Sim.Focus?Visibility.Collapsed:Visibility.Visible;
                 handoverCaption.Width=Math.Min(180,plate.Width*.55);
                 Canvas.SetLeft(handoverCaption,Math.Max(0,Math.Min(plate.Width-handoverCaption.Width,(newTalk?14.5:40.5)*unit-handoverCaption.Width/2)));
@@ -2419,12 +2408,12 @@ namespace BoneUp
             double dpi = 1;
             try { PresentationSource ps = PresentationSource.FromVisual(this); if (ps != null) dpi = ps.CompositionTarget.TransformToDevice.M11; } catch (Exception) { }
             unit = scale * 1.5 / dpi; dpiNow = dpi;
-            LayoutBall();
+            LayoutStage();
             volPanel.Width = Math.Max(hud.Width, 268); ivlPanel.Width = volPanel.Width;
             clockText.FontSize = Math.Round(scale * 3.6) / dpi;
             Canvas.SetLeft(clockText, 6.5 * unit);
             Canvas.SetTop(clockText, 12 * unit);
-            // the ball is taller than the old stage: don't leave the HUD below the screen edge
+            // Keep the controls inside the work area after resizing.
             Dispatcher.BeginInvoke(DispatcherPriority.Loaded, new Action(delegate
             {
                 Rect wa = SystemParameters.WorkArea;
@@ -2432,45 +2421,41 @@ namespace BoneUp
             }));
         }
 
-        // ---------- the glass ball ----------
-        static Brush Radial(double ox, double oy, params object[] stops)
-        {
-            RadialGradientBrush b = new RadialGradientBrush { GradientOrigin = new Point(ox, oy) };
-            for (int i = 0; i < stops.Length; i += 2) b.GradientStops.Add(new GradientStop((Color)stops[i], (double)stops[i + 1]));
-            return b;
-        }
+        // ---------- desktop controls ----------
         static Color Argb(int a, int r, int g, int b) { return Color.FromArgb((byte)a, (byte)r, (byte)g, (byte)b); }
 
-        const double BandW = 18, BandGap = 4, BandSpan = 58, BtnInset = 1.5, BtnGap = 2;
-
-        static void ArcBtnInit(Button b, double font)
+        static void InitAction(Button b, double font)
         {
             b.FontSize = font; b.Padding = new Thickness(0); b.Focusable = false; b.Cursor = Cursors.Hand; b.BorderThickness = new Thickness(0);
         }
 
-        void LayoutRing()
+        void LayoutControls()
         {
             double w=Math.Max(268,plate.Width), h=plate.Height;
-            ((FrameworkElement)ball.Parent).Width=w;((FrameworkElement)ball.Parent).Height=h+43;
-            hud.Width=268;hud.Height=38;hud.HorizontalAlignment=HorizontalAlignment.Center;hud.VerticalAlignment=VerticalAlignment.Bottom;
-            for(int i=0;i<2;i++){bands[i].Visibility=Visibility.Collapsed;bandEdges[i].Visibility=Visibility.Collapsed;}
-            for(int i=0;i<20;i++)cells[i].Data=new RectangleGeometry(new Rect(i*13.4,0,11.4,3),1,1);
-            timeBox.Width=72;timeBox.Height=24;Canvas.SetLeft(timeChip,0);Canvas.SetTop(timeChip,9);
-            FlatButton(focusBtn,84,32);FlatButton(standBtn,122,100);FlatButton(statsBtn,228,36);
+            ((FrameworkElement)ball.Parent).Width=w;((FrameworkElement)ball.Parent).Height=h+60;
+            hud.Width=268;hud.Height=54;hud.HorizontalAlignment=HorizontalAlignment.Center;hud.VerticalAlignment=VerticalAlignment.Bottom;
+            for(int i=0;i<20;i++)cells[i].Data=new RectangleGeometry(new Rect(16+i*7.85,40,6.55,4),2,2);
+            timeBox.Width=73;timeBox.Height=26;Canvas.SetLeft(timeChip,11);Canvas.SetTop(timeChip,7);
+            FlatButton(focusBtn,97,32);FlatButton(statsBtn,136,32);FlatButton(standBtn,181,79);
+            standBtn.Height=38;Canvas.SetTop(standBtn,8);
         }
         void FlatButton(Button b,double x,double width)
         {
-            b.Width=width;b.Height=27;Canvas.SetLeft(b,x);Canvas.SetTop(b,8);
+            b.Width=width;b.Height=27;Canvas.SetLeft(b,x);Canvas.SetTop(b,7);
             FrameworkElementFactory border=new FrameworkElementFactory(typeof(Border));
-            border.SetValue(Border.CornerRadiusProperty,new CornerRadius(7));
+            border.SetValue(Border.CornerRadiusProperty,new CornerRadius(12));
             border.SetValue(Border.BackgroundProperty,new TemplateBindingExtension(Control.BackgroundProperty));
             FrameworkElementFactory content=new FrameworkElementFactory(typeof(ContentPresenter));
             content.SetValue(HorizontalAlignmentProperty,HorizontalAlignment.Center);content.SetValue(VerticalAlignmentProperty,VerticalAlignment.Center);
             border.AppendChild(content);
-            b.Template=new ControlTemplate(typeof(Button)){VisualTree=border};
+            var template=new ControlTemplate(typeof(Button)){VisualTree=border};
+            var hover=new Trigger{Property=IsMouseOverProperty,Value=true};
+            hover.Setters.Add(new Setter(OpacityProperty,.76));template.Triggers.Add(hover);
+            var press=new Trigger{Property=Button.IsPressedProperty,Value=true};
+            press.Setters.Add(new Setter(OpacityProperty,.54));template.Triggers.Add(press);b.Template=template;
         }
 
-        void BuildBall()
+        void BuildStage()
         {
             plate.IsHitTestVisible=false;
             fluidBody.Sim=fluidArms.Sim=Sim;
@@ -2485,13 +2470,13 @@ namespace BoneUp
             ball.LostMouseCapture+=delegate { EndDrag(); };
         }
 
-        void LayoutBall()
+        void LayoutStage()
         {
             plate.Width=PetArt.W*unit;plate.Height=PetArt.H*unit;plate.Margin=new Thickness(0);
             ball.Width=plate.Width;ball.Height=plate.Height;ball.VerticalAlignment=VerticalAlignment.Top;
             keyCaps.Width=plate.Width;keyCaps.Height=plate.Height;keyCaps.Unit=unit;
             foreach(var v in new[]{fluidBody,fluidArms}){v.Width=plate.Width;v.Height=plate.Height;v.Unit=unit;}
-            LayoutRing();
+            LayoutControls();
         }
 
         void UpdateFocusBtn()
@@ -2499,7 +2484,7 @@ namespace BoneUp
             Brush foreground=Sim.Focus?Brushes.White:hudInk,background=Sim.Focus?hudOrange:hudGraphite;
             if(focusBtn.Background!=background)focusBtn.Background=background;
             if(focusBtn.Foreground!=foreground)focusBtn.Foreground=foreground;
-            string content=Sim.Focus?"\U0001F507":"\U0001F50A";
+            string content=Sim.Focus?"\uE74F":"\uE767";
             if(!object.Equals(focusBtn.Content,content))focusBtn.Content=content;
             background=Sim.Focus?hudMuted:hudPanel;
             if(volMute.Background!=background)volMute.Background=background;
@@ -2535,7 +2520,7 @@ namespace BoneUp
             down = false; dragging = false;
         }
 
-        // ---------- 1.1 panels: volume (click the speaker) and "how long until bones" (click the timer) ----------
+        // ---------- sound and interval popovers ----------
         static TextBlock Lbl(string t, double size, Color c)
         {
             return new TextBlock { Text = t, FontFamily = new FontFamily("Consolas, Microsoft YaHei UI"), FontWeight = FontWeights.Bold, FontSize = size, Foreground = new SolidColorBrush(c), VerticalAlignment = VerticalAlignment.Center };
@@ -2548,18 +2533,20 @@ namespace BoneUp
         }
         void StylePanel(Border b)
         {
-            b.Background = new SolidColorBrush(Color.FromArgb(250, 250, 249, 245)); b.BorderBrush = new SolidColorBrush(Color.FromRgb(210, 206, 195)); b.BorderThickness = new Thickness(2);
-            b.CornerRadius = new CornerRadius(8); b.Padding = new Thickness(8, 6, 8, 7); b.VerticalAlignment = VerticalAlignment.Bottom; b.HorizontalAlignment = HorizontalAlignment.Center;
-            b.Margin = new Thickness(0, 0, 0, 4); b.Visibility = Visibility.Collapsed;
+            b.Background = new SolidColorBrush(Color.FromArgb(250, 250, 249, 245)); b.BorderBrush = new SolidColorBrush(Color.FromRgb(210, 206, 195)); b.BorderThickness = new Thickness(1);
+            b.CornerRadius = new CornerRadius(14); b.Padding = new Thickness(14, 10, 14, 10); b.VerticalAlignment = VerticalAlignment.Bottom; b.HorizontalAlignment = HorizontalAlignment.Center;
+            b.Margin = new Thickness(0, 0, 0, 57); b.Visibility = Visibility.Collapsed;
         }
         void BuildPanels()
         {
             Color fg = Color.FromRgb(20, 20, 19), green = Color.FromRgb(120, 134, 103), yellow = Color.FromRgb(190, 99, 72), dim = Color.FromRgb(120, 118, 110);
             // volume
             StylePanel(volPanel);
+            volSlider.Style=ivlSlider.Style=SettingsWindow.QuickSlider();
+            FlatButton(volMute,0,46);
             DockPanel vp = new DockPanel();
-            TextBlock vl = Lbl("VOL", 11, fg); vl.Margin = new Thickness(0, 0, 6, 0); DockPanel.SetDock(vl, Dock.Left); vp.Children.Add(vl);
-            volMute.Content = "FOCUS"; volMute.FontFamily = new FontFamily("Microsoft YaHei UI"); volMute.FontSize = 10; volMute.FontWeight = FontWeights.Bold; volMute.Focusable = false; volMute.Cursor = Cursors.Hand;
+            TextBlock vl = Lbl("音量", 12, fg); vl.Margin = new Thickness(0, 0, 6, 0); DockPanel.SetDock(vl, Dock.Left); vp.Children.Add(vl);
+            volMute.Content = "专注"; volMute.FontFamily = new FontFamily("Microsoft YaHei UI"); volMute.FontSize = 10; volMute.FontWeight = FontWeights.Bold; volMute.Focusable = false; volMute.Cursor = Cursors.Hand;
             volMute.Padding = new Thickness(6, 2, 6, 2); volMute.Margin = new Thickness(6, 0, 0, 0); volMute.ToolTip = "静音 + 不弹气泡";
             volMute.Click += delegate { bool was = Sim.Focus; Sim.Focus = !Sim.Focus; app.CatFocusChanged(Sim.Focus); UpdateFocusBtn(); KeepOpen(); if (was) ShowBubble("声音回来了", "音效和气泡恢复", 2200); };
             DockPanel.SetDock(volMute, Dock.Right); vp.Children.Add(volMute);
@@ -2570,7 +2557,7 @@ namespace BoneUp
             volSlider.PreviewMouseLeftButtonUp += delegate { if (!Sim.Focus) PlaySound("cat_blip"); };
             vp.Children.Add(volSlider);
             volPanel.Child = vp;
-            // how long until bones
+            // Reminder interval
             StylePanel(ivlPanel);
             StackPanel ip = new StackPanel();
             DockPanel top = new DockPanel { Margin = new Thickness(0, 0, 0, 5) };
@@ -2582,9 +2569,9 @@ namespace BoneUp
             ivlSlider.PreviewMouseLeftButtonUp += delegate { Pick((int)Math.Round(ivlSlider.Value)); };
             ip.Children.Add(ivlSlider);
             UniformGrid chips = new UniformGrid { Rows = 1, Columns = 6, Margin = new Thickness(0, 5, 0, 4) };
-            foreach (int m in new[] { 10, 15, 20, 30, 45, 60 }) { int mm = m; Button b = PixBtn(m.ToString()); b.Click += delegate { Pick(mm); }; chips.Children.Add(b); }
+            foreach (int m in new[] { 10, 15, 20, 30, 45, 60 }) { int mm = m; Button b = PixBtn(m.ToString()); FlatButton(b,0,34); b.Click += delegate { Pick(mm); }; chips.Children.Add(b); }
             ip.Children.Add(chips);
-            TextBlock hint = new TextBlock { Text = "拖动或点选（1–60 分钟），设置里也能改", FontFamily = new FontFamily("Microsoft YaHei UI"), FontSize = 10, Foreground = new SolidColorBrush(dim), TextWrapping = TextWrapping.Wrap };
+            TextBlock hint = new TextBlock { Text = "拖动滑块，或选择常用间隔", FontFamily = new FontFamily("Microsoft YaHei UI"), FontSize = 10, Foreground = new SolidColorBrush(dim), TextWrapping = TextWrapping.Wrap };
             ip.Children.Add(hint);
             ivlPanel.Child = ip;
             panelTimer.Tick += delegate { panelTimer.Stop(); volPanel.Visibility = Visibility.Collapsed; ivlPanel.Visibility = Visibility.Collapsed; };
