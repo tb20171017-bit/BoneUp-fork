@@ -6,20 +6,18 @@
 
 [直接下载 ZIP](https://github.com/tb20171017-bit/BoneUp-fork/releases/latest/download/BoneUp-fork-Windows.zip) · [版本说明与校验文件](https://github.com/tb20171017-bit/BoneUp-fork/releases/latest)
 
-## v1.3.2 · 刀疤猫的新爪子
+## v1.3.7 · 今天谁来接班？
 
-按住一个键，刀疤猫也会按住键帽。伸爪去够远处的按键时，肩膀会跟着动，另一只爪子给它让出位置。闲下来后，它偶尔会压一压帽檐，抬眼瞄你一下。
+卷毛哥朝键盘走来，刀疤猫先压低身子，再拱起背。两只猫互相喵了两句，碰个爪，刀疤猫转身让出座位。
 
 <p align="center">
-  <img src="docs/images/demo.gif" alt="刀疤猫分爪打字、长按、移动鼠标、点击 UP 伸展和待机扶帽" width="380">
-  <img src="docs/images/handover.gif" alt="橘子团子走来接班，两只猫弓背拌嘴后交接键盘" width="326">
+  <img src="docs/images/handover.gif" alt="刀疤猫、卷毛哥和橘子团子轮流走来，弓背、拌嘴、碰爪交接键盘" width="370">
+  <img src="docs/images/commute.gif" alt="橘子团子离开键盘，侧身走出画面，再走回来坐下" width="356">
 </p>
 
-*动图由程序离屏绘制，使用模拟键鼠输入，缩短了等待扶帽的时间。*
+走路时四只爪子交替落地，肩膀和后背随脚步起伏，尾尖慢半拍。上班、下班和换班都用这套动作。三只猫各有自己的[问候和回应声](docs/cat-voices.md)，开启专注模式就会静音。
 
-新版把前腿和爪尖连成圆润的轮廓，去掉了腕部的袖扣和分割线。点 **UP** 后，猫咪会探出前爪、低头伸展，再慢慢抬头。打字或移动鼠标可以随时接上动作。
-
-首次使用或从旧版毛色升级时，默认显示刀疤猫。右键猫咪，打开 **设置 → 桌面猫咪 → 选择搭档**。点头像即可预览，保存后才会切换。工作或加班时，两只猫会走到键盘前交接班。
+右键猫咪，打开 **设置 → 桌面猫咪 → 选择搭档**。点头像即可预览。工作或加班时，保存新搭档后才会播放换班动画。
 
 ## 和猫咪一起工作
 
@@ -31,11 +29,21 @@
 
 [上下班演示](docs/images/commute.gif) · [UP 反馈](docs/images/up-refresh.gif) · [午间演示](docs/images/noon-routine.gif) · [历次更新](https://github.com/tb20171017-bit/BoneUp-fork/releases)
 
+<p align="center">
+  <img src="docs/images/demo.gif" alt="刀疤猫分爪打字、长按、移动鼠标、点击 UP 伸展和待机扶帽" width="360">
+</p>
+
+*动图由程序离屏绘制，使用模拟键鼠输入。演示缩短了待机和上下班之间的等待时间。*
+
+## 三位搭档
+
+<img src="docs/images/skins.png" alt="从左到右依次为刀疤猫、卷毛哥、橘子团子" width="730">
+
+首次使用默认选择刀疤猫。可以随时预览另外两位搭档。
+
 ## 设置预览
 
-<img src="docs/images/settings.png" alt="刀疤猫设置预览，左侧选择搭档，右侧调整外观、互动和声音" width="680">
-
-[查看橘子团子预览](docs/images/skins.png)
+<img src="docs/images/settings.png" alt="卷毛哥设置预览，左侧选择搭档，右侧调整外观、互动和声音" width="680">
 
 ## 安装与使用
 
@@ -94,7 +102,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\src\pack.ps1
 
 兼容系统编译器的 C# 5 语法；没有 NuGet 依赖。贡献流程见 [CONTRIBUTING.md](CONTRIBUTING.md)。
 
-维护者生成预编译运行包：`powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\release.ps1 -Version 1.3.2`。输出 `dist/BoneUp-fork-Windows.zip` 和 `dist/SHA256SUMS.txt`，用于 GitHub Release。
+维护者生成预编译运行包：`powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\release.ps1 -Version 1.3.7`。输出 `dist/BoneUp-fork-Windows.zip` 和 `dist/SHA256SUMS.txt`，用于 GitHub Release。
 
 ## 致谢与许可
 

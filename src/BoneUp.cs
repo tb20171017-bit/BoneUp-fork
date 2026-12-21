@@ -6,7 +6,6 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Linq;
-using System.Media;
 using System.Runtime.InteropServices;
 using System.Speech.Synthesis;
 using System.Web.Script.Serialization;
@@ -23,9 +22,9 @@ using Microsoft.Win32;
 using Drawing = System.Drawing;
 using WinForms = System.Windows.Forms;
 
-[assembly: System.Reflection.AssemblyVersion("1.3.2.0")]
-[assembly: System.Reflection.AssemblyFileVersion("1.3.2.0")]
-[assembly: System.Reflection.AssemblyInformationalVersion("1.3.2")]
+[assembly: System.Reflection.AssemblyVersion("1.3.7.0")]
+[assembly: System.Reflection.AssemblyFileVersion("1.3.7.0")]
+[assembly: System.Reflection.AssemblyInformationalVersion("1.3.7")]
 
 namespace BoneUp
 {
@@ -533,7 +532,7 @@ namespace BoneUp
         readonly List<FrameworkElement> roots = new List<FrameworkElement>();
         MediaPlayer media;
         DispatcherTimer illustrationTimer;
-        SoundPlayer loopPlayer;
+        bool alarmLoop;
         DispatcherTimer closeTimer, speakTimer;
         bool closed;
         Copy copy;
@@ -798,10 +797,10 @@ namespace BoneUp
             if(illustrationTimer!=null)illustrationTimer.Start();
             if (media != null)
             {
-                // Preserve the original audio track and wake alarm timing.
+                // Video files carry the same cues as the desktop notifications.
                 string path = System.IO.Path.Combine(app.AssetsDir, Kinds.Video(Kind));
                 media.Volume = app.Config.Volume;
-                media.IsMuted = !app.Config.SoundEnabled;
+                media.IsMuted = !app.Config.SoundEnabled || app.Config.CatFocus;
                 media.MediaEnded += OnMediaEnded;
                 media.Open(new Uri(path, UriKind.Absolute));
                 media.Play();
@@ -836,13 +835,14 @@ namespace BoneUp
             if (media.NaturalDuration.HasTimeSpan)
                 media.Position = media.NaturalDuration.TimeSpan - TimeSpan.FromMilliseconds(60);
             media.Pause();
-            if (Kind == Kind.Wake && app.Config.SoundEnabled)
+            // Reuse the volume-controlled player for the full-screen alarm.
+            if (Kind == Kind.Wake && !media.IsMuted && media.Volume>0)
             {
                 string wav = System.IO.Path.Combine(app.AssetsDir, "wake.wav");
-                if (File.Exists(wav))
-                {
-                    try { loopPlayer = new SoundPlayer(wav); loopPlayer.PlayLooping(); } catch (Exception) { }
-                }
+                if (!File.Exists(wav))return;
+                if(!alarmLoop){alarmLoop=true;media.Open(new Uri(wav,UriKind.Absolute));}
+                else media.Position=TimeSpan.Zero;
+                media.Play();
             }
         }
 
@@ -852,7 +852,6 @@ namespace BoneUp
             closed = true;
             if (closeTimer != null) closeTimer.Stop();
             if (speakTimer != null) speakTimer.Stop();
-            if (loopPlayer != null) { try { loopPlayer.Stop(); } catch (Exception) { } }
             if(illustrationTimer!=null)illustrationTimer.Stop();
             if (media != null) { media.MediaEnded-=OnMediaEnded;media.Stop(); media.Close(); }
 
@@ -956,7 +955,7 @@ namespace BoneUp
           </StackPanel>
         </Border>
         <TextBlock Text='选择搭档' FontWeight='SemiBold' Margin='3,16,0,6'/>
-        <UniformGrid x:Name='coats' Rows='1' Columns='2'/>
+        <UniformGrid x:Name='coats' Rows='1'/>
         <ComboBox x:Name='breed' Visibility='Collapsed'/>
       </StackPanel>
     </ScrollViewer>
@@ -2263,7 +2262,7 @@ namespace BoneUp
         }
 
         public static readonly string[][] CatSkins = {
-            new[] {"scar","刀疤猫"}, new[] {"dango","橘子团子"}
+            new[] {"scar","刀疤猫"}, new[] {"dango","橘子团子"}, new[] {"curly","卷毛哥"}
         };
 
         public bool TaskRunning {get{return TaskActive;}}
