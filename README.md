@@ -6,16 +6,18 @@
 
 [直接下载 ZIP](https://github.com/tb20171017-bit/BoneUp-fork/releases/latest/download/BoneUp-fork-Windows.zip) · [版本说明与校验文件](https://github.com/tb20171017-bit/BoneUp-fork/releases/latest)
 
-## v1.3.0 · 刀疤猫与橘子团子
+## v1.3.2 · 刀疤猫的新爪子
 
-这次只留了两位搭档。**刀疤猫**戴歪礼帽，穿黑西装，敲完键盘还会露出小虎牙。**橘子团子**顶着一颗会弹跳的小橘子，来接它的班。
+按住一个键，刀疤猫也会按住键帽。伸爪去够远处的按键时，肩膀会跟着动，另一只爪子给它让出位置。闲下来后，它偶尔会压一压帽檐，抬眼瞄你一下。
 
 <p align="center">
-  <img src="docs/images/demo.gif" alt="刀疤猫打字、按 UP 伸懒腰、移动鼠标、吃粮和午睡" width="396">
-  <img src="docs/images/handover.gif" alt="橘子团子来接班，两只猫弓背拌嘴后交接键盘" width="340">
+  <img src="docs/images/demo.gif" alt="刀疤猫分爪打字、长按、移动鼠标、点击 UP 伸展和待机扶帽" width="380">
+  <img src="docs/images/handover.gif" alt="橘子团子走来接班，两只猫弓背拌嘴后交接键盘" width="326">
 </p>
 
-*演示由程序离屏绘制，使用模拟按键，GIF 无声音。午饭和午睡时段已缩短。*
+*动图由程序离屏绘制，使用模拟键鼠输入，缩短了等待扶帽的时间。*
+
+新版把前腿和爪尖连成圆润的轮廓，去掉了腕部的袖扣和分割线。点 **UP** 后，猫咪会探出前爪、低头伸展，再慢慢抬头。打字或移动鼠标可以随时接上动作。
 
 首次使用或从旧版毛色升级时，默认显示刀疤猫。右键猫咪，打开 **设置 → 桌面猫咪 → 选择搭档**。点头像即可预览，保存后才会切换。工作或加班时，两只猫会走到键盘前交接班。
 
@@ -40,6 +42,8 @@
 1. 点击上方 **下载 Windows 版**，下载 `BoneUp-fork-Windows.zip`。
 2. 全部解压到准备长期存放的文件夹，双击 `BoneUp.exe` 即可运行，**不需要自己编译**。请保留旁边的 `assets` 文件夹。
 3. 程序启动后，在桌面找到猫咪或在系统托盘找到 BoneUp。
+
+压缩包内的 `BUILD-INFO.json` 记录版本号、源码提交和程序的 SHA-256。可用同一版本的 `SHA256SUMS.txt` 校验下载的 ZIP。
 
 升级前，请先右键托盘图标退出旧版。直接运行版需要 Windows 10 / 11 与 .NET Framework 4.8，不需要管理员权限。当前版本没有代码签名。
 
@@ -90,7 +94,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\src\pack.ps1
 
 兼容系统编译器的 C# 5 语法；没有 NuGet 依赖。贡献流程见 [CONTRIBUTING.md](CONTRIBUTING.md)。
 
-维护者生成预编译运行包：`powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\release.ps1 -Version 1.3.0`。输出 `dist/BoneUp-fork-Windows.zip` 和 `dist/SHA256SUMS.txt`，用于 GitHub Release。
+维护者生成预编译运行包：`powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\release.ps1 -Version 1.3.2`。输出 `dist/BoneUp-fork-Windows.zip` 和 `dist/SHA256SUMS.txt`，用于 GitHub Release。
 
 ## 致谢与许可
 

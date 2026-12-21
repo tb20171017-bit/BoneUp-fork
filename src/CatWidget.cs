@@ -150,12 +150,14 @@ namespace BoneUp
         {
             while (pulses.Count > 0) {
                 KeyPulse pulse=pulses.Dequeue();
+                if(suppressed && pulse.Down)sim.NoteBrimInput();
                 if(!pulse.Down)sim.InputKeyUp(pulse.Key);
                 else if(sampled && !suppressed)sim.InputKeyDown(pulse.Key,KeyLabel(pulse.Key));
             }
             if(suppressed || !sampled)sim.ReleaseHeldKeys();
             if(reconcile){for(int k=0;k<held.Length;k++)if(!held[k])sim.InputKeyUp(k);reconcile=false;}
             Pt pos; if (!GetCursorPos(out pos)) return;
+            if(suppressed && sampled && (pos.X!=last.X || pos.Y!=last.Y))sim.NoteBrimInput();
             sim.SetPointer(pos.X,pos.Y);
             bool clicked = GetAsyncKeyState(1) < 0;
             if (sampled && !suppressed)
@@ -190,6 +192,88 @@ namespace BoneUp
             pulses.Clear(); Array.Clear(held,0,held.Length); reconcile=false; sampled = false;
         }
     }
+
+    // Timed once by CatSim so the two drawing layers always agree on the hat position.
+    internal sealed class BrimMotion
+    {
+        double started, interrupted, nextAllowed, due, time, leftHandoff;
+        public bool Playing { get { return started!=0; } }
+        public double Weight, Lift, Bow, Press, Peek, Grin, Gleam, Blink, LookX, LookY;
+        public double Lean, Neck, Tilt, Sway, HatAngle, HatDrop, Breath, Tail, PawBob;
+
+        // Use a quiet slot of the normal idle sequence, never a second independent timer.
+        public void Reset() {
+            started=interrupted=due=leftHandoff=Weight=Lift=time=0;
+            Bow=Press=Peek=Grin=Gleam=Blink=LookX=LookY=Lean=Neck=Tilt=Sway=Tail=PawBob=HatDrop=HatAngle=Breath=0;
+        }
+        public bool TryStart(double now,double lastInput,Random random) {
+            if(now<nextAllowed)return false;
+            if(due==0){
+                double first=lastInput+27000;
+                if(first<now-150)first+=12000*Math.Ceiling((now-150-first)/12000);
+                due=first+12000*random.Next(3);
+            }
+            if(now<due)return false;
+            if(now>due+300){due=0;return false;}
+            started=now;
+            nextAllowed=now+6000+random.Next(180000,300001);
+            return true;
+        }
+        public void Interrupt(double now,bool left=false) {
+            due=0;
+            if(!Playing)return;
+            // Repeated mouse packets or key repeats never restart the blend.
+            if(interrupted==0)interrupted=now;
+            if(left && leftHandoff==0)leftHandoff=now;
+        }
+        static double Ease(double r){r=Math.Max(0,Math.Min(1,r));return r*r*r*(10+r*(-15+6*r));}
+        static double SmoothReturn(double x){x=Math.Min(1,Math.Max(0,x));return x*x*(3-2*x);}
+        static double Bell(double x,double a,double width){double h=(x-a)/width;return Math.Exp(-h*h);}
+        double Cue(double a,double b){return Ease((time-a)/(b-a));}
+        double Span(double a,double b,double c,double end){return Cue(a,b)-Cue(c,end);}
+        public void Advance(double now) {
+            if(!Playing)return;
+            double age=now-started;
+            if(age<0 || age>=6000 || (interrupted>0 && now-interrupted>=230)){Reset();return;}
+            // Freeze the authored pose on interruption and ease it into the live input pose.
+            if(interrupted==0)time=age/1000;
+            double fade=interrupted==0?1:1-Ease((now-interrupted)/230);
+            double pawFade=interrupted==0?1:1-SmoothReturn((now-interrupted)/178);
+            if(leftHandoff>0)pawFade*=1-SmoothReturn((now-leftHandoff)/96);
+            Weight=Span(0,.56,5.6,6)*fade;
+            Lift=Span(1.06,1.98,4.23,5.31)*pawFade;
+            double hold=Span(1.06,1.94,4.66,5.35)*fade;
+            Press=Span(1.98,2.54,4.42,5.13)*fade;
+            Bow=(Span(1.01,2.30,2.65,3.34)*.72+Span(1.10,1.86,4.47,5.38)*.28)*fade;
+            Peek=Span(2.71,3.23,5.08,5.78)*fade;
+            Grin=Span(3.09,3.58,4.65,5.52)*fade;
+            double release=(Bell(time,5.15,.17)-.37*Bell(time,5.43,.15))*fade;
+            double phase=2*Math.PI*time/8;
+            Lean=-7.5*hold+3.2*Peek+1.4*Bell(time,.96,.23)*fade;
+            Neck=9*Bow+3*hold-2*Peek+1.8*Bell(time,5.2,.16)*fade;
+            Tilt=-6*hold-3*Bow+2.2*Peek+.44*Math.Sin(phase)*Weight;
+            Sway=.18*Math.Sin(phase)*Weight-.66*Bow+.34*Peek;
+            Breath=Math.Sin(phase*2);
+            HatAngle=-5*hold-12*Press+3.4*release;
+            HatDrop=6*hold+16*Press-3.4*release;
+            double glance=Span(2.79,3.04,5.36,5.64);
+            LookX=1.5*glance-.52*Span(.8,1.1,1.62,1.99);
+            LookY=-.73*glance+.42*Lift;
+            Blink=Math.Max(Span(2.07,2.41,2.69,2.98),Math.Max(Bell(time,5.46,.092),Bell(time,.63,.085)));
+            Gleam=Bell(time,3.37,.116)*fade;
+            Tail=5*Math.Sin(time*Math.PI*.5)-12*Bell(time,3.3,.4)+6*Bell(time,3.76,.34);
+            PawBob=(-2.8*Bell(time,1.86,.12)+2.4*Bell(time,5.18,.09))*pawFade;
+        }
+        public Point Contact(){
+            Matrix hat=Matrix.Identity;
+            hat.Rotate(-10-2*Sway+HatAngle);
+            hat.Translate(-8+2*Sway,81+HatDrop);
+            hat.Translate(0,-256);hat.Scale(1,1+.016*Breath);hat.Rotate(Tilt);hat.Translate(Lean,256+Neck);
+            return hat.Transform(new Point(-60,-9));
+        }
+    }
+
+
 
     public class CatSim
     {
@@ -372,6 +456,7 @@ namespace BoneUp
             if (previewing) { EndPreview(); return; }
             if (!Active) return;
             if(now-RefreshAt<600)return; // One reset per deliberate click, not a burst of double-clicks.
+            Brim.Interrupt(now);
             RefreshAt=now;
             if(Resting)EndBreak(false);
             ResetSit(now,true,"stand");Stood();
@@ -627,7 +712,7 @@ namespace BoneUp
             Point look=EyeTarget;
             if(now>=nextEar){earStart=now;earDirection=look.X;nextEar=now+10000+LifeCalm*4000+rnd.NextDouble()*6000;}
             double earAge=(now-earStart)/2400;
-            double earPulse=earAge>=0&&earAge<1?Math.Pow(Math.Sin(Math.PI*earAge),2):0;
+            double earPulse=earAge>=0&&earAge<1?Math.Pow(Math.Sin(Math.PI*earAge),2)*(1+.38*Math.Sin(earAge*17)):0;
             LeftEar=(earDirection*3.2-1.2)*earPulse+EarTurn-FreshLift*3;
             RightEar=(earDirection*3.2+.8)*earPulse-EarTurn*.35+FreshLift*3;
             if(now>=nextTail){tailStart=now;tailTarget=look.X;nextTail=now+9000+LifeCalm*4000+rnd.NextDouble()*5000;}
@@ -651,13 +736,25 @@ namespace BoneUp
             pointerSet=true;
         }
         public Point EyeTarget {get {Point look=Scene=="lunch"?new Point(0,.7):Scene=="nap"?new Point(0,.2):Resting?new Point(0,.12+Stretch*.3):InputSync && pointerSet ? pointer : new Point(0,.04);return Mix(look,new Point(0,-.25),FreshLift*.65);}}
-        public Point MousePosition {get{return new Point(8.6+InputMX*.65,35.5+InputMY);}}
+        public Point MousePosition {get{return new Point(10.7+InputMX*.51,36.65+InputMY*.86);}}
         public bool UsingMouse {get{return InputSync && leftHeld==0 && InputMouseAt>=lastLeftReceived && Now()-InputMouseAt<8000;}}
 
-        double smoothTime, mouseReachAt, mouseReturnAt;
+        double smoothTime, mouseReachAt, mouseReturnAt, breathPhase, motionDt;
+        internal double LeanToKey, ReachToKey;
+        double leftRoom,rightRoom;
+        internal double StrokeWeight, FollowThrough, Activity, Groom, Wash, Lick, IdleReach, Yawn, SlowBlink;
+        double contact, lastGesture;
+        Point gestureLeft,gestureRight;
+        bool gestureWasActive;
+        // Movement uses real elapsed time. The key scheduler and held key timing stay independent.
+        static double Follow(double x,double target,double dt,double tau) {
+            if(x==target)return x;
+            double v=target+(x-target)*Math.Exp(-dt/tau);
+            return Math.Abs(v-target)<.0001?target:v;
+        }
         bool wasUsingMouse;
         Point mouseReachFrom, mouseReturnFrom;
-        public double MouseLeanAngle {get{return catMode=="seat"?-7*MouseLean:0;}}
+        public double MouseLeanAngle {get{return catMode=="seat"?-4.6*MouseLean:0;}}
         public Point MouseBodyPoint(Point p) {
             double a=MouseLeanAngle*Math.PI/180,c=Math.Cos(a),s=Math.Sin(a);
             double x=p.X-27.4,y=p.Y-40;
@@ -669,14 +766,22 @@ namespace BoneUp
             Point key=KeyPosition(slot), start=right?rightStart:leftStart;
             double x=key.X,y=key.Y-1, home=right?30:24;
             if(age<0)return start;
-            if(age<130) { double q=Ease5(age/130); return new Point(start.X+(x-start.X)*q, start.Y+(y-start.Y)*q-6*Math.Pow(Math.Sin(Math.PI*age/130),2)); }
+            if(age<130) {
+                double u=age/130, q=Ease5(u);
+                double speed=right?rightSpeed:leftSpeed;
+                double lift=(1.65+Math.Min(2.35,Math.Abs(x-start.X)*.27))*(.45+speed);
+                // Leave the old key first; ease into the next cap along a shallow arc.
+                double arc=16*u*u*(1-u)*(1-u);
+                return new Point(start.X+(x-start.X)*q,start.Y+(y-start.Y)*q-lift*arc);
+            }
             if(age<=330)return new Point(x,y+PressDepth(age)*.55);
-            double back=Ease5((age-330)/180);
-            return new Point(x+(home-x)*back,y+(26-y)*back-.6*Math.Sin(Math.PI*back));
+            double back=Ease5((age-330)/210);
+            if(back>=1)return new Point(home,26);
+            return new Point(x+(home-x)*back,y+(26-y)*back-1.55*Math.Sin(Math.PI*back));
         }
         void UpdateSmooth(double now)
         {
-            double dt=Math.Min(.05,Math.Max(.001,(now-smoothTime)/1000));smoothTime=now;EarTurn*=Math.Exp(-dt*8);
+            double dt=Math.Min(.05,Math.Max(.001,(now-smoothTime)/1000));smoothTime=now;motionDt=dt;EarTurn*=Math.Exp(-dt*8);
             bool usingMouse=inputPose && UsingMouse;
             Point previousLeft=SmoothLeft;
             if(inputPose) {
@@ -684,17 +789,17 @@ namespace BoneUp
                 SmoothRight=PawPosition(true,StrokeAge(true,now),rightSlot);
                 if(usingMouse) {
                     if(!wasUsingMouse) {mouseReachAt=now;mouseReachFrom=previousLeft;mouseAttached=false;mouseReturnAt=0;}
-                    Point m=MousePosition;Point target=new Point(m.X-.5,m.Y-9.8);
-                    double t=Math.Max(0,Math.Min(1,(now-mouseReachAt)/160)),a=Ease5(t);
+                    Point m=MousePosition;Point target=new Point(m.X-.5,m.Y-11.14);
+                    double t=Math.Max(0,Math.Min(1,(now-mouseReachAt)/178)),a=Ease5(t);
                     if(t>=1)mouseAttached=true;
                     SmoothLeft=mouseAttached?target:new Point(mouseReachFrom.X+(target.X-mouseReachFrom.X)*a,
-                        mouseReachFrom.Y+(target.Y-mouseReachFrom.Y)*a-.8*Math.Pow(Math.Sin(Math.PI*t),2));
+                        mouseReachFrom.Y+(target.Y-mouseReachFrom.Y)*a-1.7*Math.Pow(Math.Sin(Math.PI*t),2));
                 } else {
                     // A real keystroke retains its original timing and starts at the current paw.
                     // Only a quiet timeout needs a separate, unhurried return to the keyboard.
-                    if(wasUsingMouse && KeyAge(false,now)>510) {mouseReturnAt=now;mouseReturnFrom=previousLeft;}
+                    if(wasUsingMouse && KeyAge(false,now)>540) {mouseReturnAt=now;mouseReturnFrom=previousLeft;}
                     mouseAttached=false;
-                    if(KeyAge(false,now)<=510)mouseReturnAt=0;
+                    if(KeyAge(false,now)<=540)mouseReturnAt=0;
                     if(mouseReturnAt>0) {
                         double t=Math.Min(1,(now-mouseReturnAt)/240),a=Ease5(t);
                         SmoothLeft=new Point(mouseReturnFrom.X+(SmoothLeft.X-mouseReturnFrom.X)*a,
@@ -704,19 +809,43 @@ namespace BoneUp
                 }
 
             }
+            // Shift only a free paw. Store the adjusted position so the next stroke
+            // begins exactly where the paw was drawn, even during a quick chord.
+            if(inputPose && !usingMouse && upStretchStarted==0 && !Brim.Playing){
+                double gap=SmoothRight.X-SmoothLeft.X;
+                double room=Math.Min(3.5,Math.Max(0,5.65-gap))*(1-Ease5(Math.Abs(SmoothLeft.Y-SmoothRight.Y)/5));
+                bool freeLeft=StrokeAge(false,now)>=540,freeRight=StrokeAge(true,now)>=540;
+                leftRoom=freeLeft?Follow(leftRoom,room,dt,.044):0;
+                rightRoom=freeRight?Follow(rightRoom,room,dt,.044):0;
+                SmoothLeft.X-=leftRoom;SmoothRight.X+=rightRoom;
+            } else leftRoom=rightRoom=0;
             RestMotion(now,dt);
+            // The shoulders follow the active key without delaying the toe contact.
+            double leftExtent=usingMouse?0:Math.Min(1,Math.Max(0,(23-SmoothLeft.X)/8));
+            double rightExtent=Math.Min(1,Math.Max(0,(SmoothRight.X-31)/8));
+            double depth=Math.Min(1,Math.Max(0,(Math.Max(SmoothLeft.Y,SmoothRight.Y)-26)/8));
+            bool typing=inputPose && upStretchStarted<=0 && !Brim.Playing && (heldKeys.Count>0 || now-lastKeyAt<2800);
+            LeanToKey=Follow(LeanToKey,typing?rightExtent-leftExtent:0,dt,.082);
+            ReachToKey=Follow(ReachToKey,typing?depth:0,dt,.091);
             double l=inputPose?PressDepth(StrokeAge(false,now)):0, rr=inputPose?PressDepth(StrokeAge(true,now)):0;
             double blend=1-Math.Exp(-dt/.10);
-            SwayX+=(.5*(rr-l)-SwayX)*blend;SwayY+=(.7*(l+rr)-SwayY)*blend;
+            SwayX+=(.37*(rr-l)-SwayX)*blend;SwayY+=(.52*(l+rr)-SwayY)*blend;
             wasUsingMouse=usingMouse;
-            SmallMotions(now,dt);MouseGrip+=((usingMouse?1:0)-MouseGrip)*(1-Math.Exp(-dt/.09));
+            SmallMotions(now,dt);MouseGrip=Follow(MouseGrip,usingMouse?1:0,dt,usingMouse?.079:.065);
             MouseLean+=(MouseGrip-MouseLean)*(1-Math.Exp(-dt/.12));
-            Point look=EyeTarget;double shoulder=1-Math.Exp(-dt/.32);
+            Point look=EyeTarget;double shoulder=1-Math.Exp(-dt/.245);
             ShoulderX+=(look.X*.45-ShoulderX)*shoulder;ShoulderY+=(look.Y*.12-ShoulderY)*shoulder;
             BodyLean+=(ShoulderX*.22-BodyLean)*(1-Math.Exp(-dt/.55));
-            double breathing=Math.Sin(now*(2*Math.PI/(4300+LifeCalm*1400+RestEase*1000)));
+            breathPhase=(breathPhase+dt*2*Math.PI/(4.3+LifeCalm*1.4+RestEase))%(2*Math.PI);
+            double breathing=Math.Sin(breathPhase);
+            double age=Math.Min(KeyAge(false,now),KeyAge(true,now));
+            double impulse=inputPose && age<520?Pulse(age,165,104):0;
+            contact=Follow(contact,impulse,dt,impulse>contact?.023:.079);
+            StrokeWeight=Follow(StrokeWeight,contact,dt,.047);
+            FollowThrough=Follow(FollowThrough,StrokeWeight,dt,.086);
+            Activity=Follow(Activity,inputPose&&age<305?1:0,dt,.103);
             Breath+=(breathing-Breath)*(1-Math.Exp(-dt/.12));
-            double head=1-Math.Exp(-dt/.15);
+            double head=1-Math.Exp(-dt/.114);
             NodX+=(SwayX*.75-NodX)*head;NodY+=(SwayY*.65+SleepNod(now)-NodY)*head;
         }
         double lastSleepZ;
@@ -733,32 +862,70 @@ namespace BoneUp
             if(Level>=1 && now-lastSleepZ>5000){Burst("z",1);lastSleepZ=now;}
 
         }
-        public int FrameDelay { get { double quiet=Now()-lastInputAt;if(Scene=="lunch" && trSteps==null)return 33;if(upStretchStarted>0 || (Resting && BreakElapsed(Now())<4500)||Now()-breakReturnAt<400)return 16;return pendingKeys.Count>0 || Now()-catActionStart<6000 || quiet<1100 || trSteps!=null || actName!=null || FxList.Count>0 ? 16 : Active?33:80; } }
+        public int FrameDelay { get { double quiet=Now()-lastInputAt;if(Scene=="lunch" && trSteps==null)return 33;if(upStretchStarted>0 || (Resting && BreakElapsed(Now())<4500)||Now()-breakReturnAt<400)return 16;return Brim.Playing || pendingKeys.Count>0 || Now()-catActionStart<6000 || quiet<1100 || trSteps!=null || actName!=null || FxList.Count>0 ? 16 : Active?33:80; } }
         public bool OffscreenIdle {get {
             double now=Now();
             return Scene=="gone" && catMode=="none" && !Active && !Commuting && !demoing && !previewing &&
                 trSteps==null && timed.Count==0 && queuedSounds.Count==0 && parts.Count==0 && FxList.Count==0 &&
                 !healing && !Resting && upStretchStarted<=0 && now>=shakeUntil && now>=FxShakeUntil;
         }}
+        internal readonly BrimMotion Brim=new BrimMotion();
+        internal bool BrimBlocked;
+        internal void NoteBrimInput(){
+            if(Gender!="scar")return;
+            lastInputAt=Now();Brim.Interrupt(lastInputAt);
+        }
+        void UpdateBrim(double now) {
+            if(Gender!="scar" || !InputSync || demoing){Brim.Reset();return;}
+            if(BrimBlocked || upStretchStarted>0 || now-breakReturnAt<240 || heldKeys.Count>0 || UsingMouse ||
+                pendingKeys.Count>0 || Now()-catActionStart<6000 || Level>=.65 || now-lastInputAt<15000)
+                Brim.Interrupt(now);
+            else if(!Brim.Playing)Brim.TryStart(now,lastInputAt,rnd);
+            Brim.Advance(now);
+        }
         double catActionStart;int catActionKind;
         public double EarTurn;
-        void CatIdle(Pose p,double now) {
-            if(upStretchStarted>0 || now-breakReturnAt<240)return;
-            bool forced=catActionStart>0 && now-catActionStart<6000;
-            if(!inputPose || heldKeys.Count>0 || UsingMouse || (!forced && (now-lastInputAt<15000 || Level>=.65)))return;
-            double phase=forced?(now-catActionStart)/1000:((now-lastInputAt-15000)%60000)/1000;
-            if(!forced && phase%12>=6)return;
-            int kind=forced?catActionKind:(int)(phase/12);
-            double u=phase%6, a=Math.Pow(Math.Sin(Math.PI*u/6),2);
-            double breath=Math.Sin(now/1300)*.22;SwayY+=breath*.15;NodY+=breath*.12;
-            if(kind==0) { // lift a paw to lick, then brush the cheek
-                SmoothLeft=new Point(24+1.4*a,26-12*a+Math.Sin(u*4)*a*.45);p.lick=a>.65&&Math.Sin(u*5)>0;p.half=a>.7;
-            } else if(kind==1) { // stretch forelegs forward, never lift them over the head
-                SmoothLeft=new Point(24-1.2*a,26+5*a);SmoothRight=new Point(30+1.2*a,26+5*a);NodY+=a*.16;p.half=a>.5;
-            } else if(kind==2) {double twitch=(u-2)/1.2;EarTurn=twitch>0&&twitch<1?-3*Math.Pow(Math.Sin(Math.PI*twitch),2):0;}
-            else if(kind==3) {p.jaw=a>.55?1:0;p.blink=a>.65;NodY-=a*.12;}
-            else {p.blink=a>.6;}
+        static double WindowWeight(double t,double a,double b,double c,double d) {
+            return Ease5((t-a)/(b-a))*(1-Ease5((t-c)/(d-c)));
         }
+        static double Pulse(double t,double center,double width) {
+            double x=(t-center)/width;return Math.Exp(-x*x);
+        }
+        void CatIdle(Pose p,double now) {
+            bool forced=catActionStart>0 && now-catActionStart<6000;
+            bool ready=!Brim.Playing && upStretchStarted==0 && now-breakReturnAt>=240 && inputPose &&
+                heldKeys.Count==0 && !UsingMouse && (forced || (now-lastInputAt>=15000 && Level<.65));
+            double phase=forced?(now-catActionStart)/1000:((now-lastInputAt-15000)%60000)/1000;
+            int kind=ready && phase%12<6?(forced?catActionKind:(int)(phase/12)):-1;
+            double u=phase%6;
+            // Two small licks followed by a sweep across the cheek, with a pause before settling.
+            double groom=kind==0?WindowWeight(u,.34,1.29,4.37,5.39):0;
+            double wash=kind==0?WindowWeight(u,2.54,3.21,3.56,4.37):0;
+            double lick=kind==0?Pulse(u,1.53,.126)+Pulse(u,2.13,.135):0;
+            double reach=kind==1?WindowWeight(u,.46,1.65,2.53,3.95):0;
+            double yawn=kind==3?WindowWeight(u,.84,1.85,2.13,3.24):0;
+            double eyes=kind==4?WindowWeight(u,1.0,1.42,1.89,2.47):0;
+            Groom=Follow(Groom,groom,motionDt,.056);Wash=Follow(Wash,wash,motionDt,.054);
+            Lick=Follow(Lick,lick,motionDt,.039);IdleReach=Follow(IdleReach,reach,motionDt,.079);
+            Yawn=Follow(Yawn,yawn,motionDt,.095);SlowBlink=Follow(SlowBlink,eyes,motionDt,.06);
+            if(kind==2)EarTurn=-5*Pulse(u,1.42,.19)+2*Pulse(u,1.71,.23)-2*Pulse(u,2.21,.14);
+            bool moving=groom>0||reach>0;
+            if(moving){
+                double arc=Math.Sin(Math.PI*groom);
+                SmoothLeft=new Point(24-.91*groom-5.44*wash-3.6*arc-2.25*reach,
+                    26-4.76*groom-5.46*wash-.31*lick-1.15*arc+4.7*reach);
+                SmoothRight=new Point(30+2*reach,26+4.7*reach);
+                gestureLeft=SmoothLeft;gestureRight=SmoothRight;lastGesture=now;
+            } else if(gestureWasActive && now-lastGesture<236 && upStretchStarted==0) {
+                // A real stroke or pointer reach already starts at the last visible paw.
+                double k=Ease5((now-lastGesture)/236);
+                if(InputLeftAt<lastGesture && !UsingMouse)SmoothLeft=Mix(gestureLeft,SmoothLeft,k);
+                if(InputRightAt<lastGesture)SmoothRight=Mix(gestureRight,SmoothRight,k);
+                return;
+            }
+            gestureWasActive=moving;
+        }
+
         public class KeySpec {public string Label;public double X,Y,Width;public Geometry Top;}
         public static readonly KeySpec[] Keys=BuildKeyboard();
         static KeySpec[] BuildKeyboard() {
@@ -807,7 +974,10 @@ namespace BoneUp
         public void InputKey(string label = "•", bool floatKey = true) {QueueStroke(label,floatKey,null);}
         void QueueStroke(string label,bool floatKey,KeyPress press)
         {
-            double n=Now();if(!CanInput)return;FinishUpStretch(n);catActionStart=0;if(KeyPosition(SlotFor(label)).X<27)lastLeftReceived=n;
+            double n=Now();if(!CanInput)return;FinishUpStretch(n);catActionStart=0;
+            bool left=KeyPosition(SlotFor(label)).X<27;
+            Brim.Interrupt(n,left);
+            if(left)lastLeftReceived=n;
             if(lastReceived>0)keyInterval=.65*keyInterval+.35*Math.Min(500,n-lastReceived);
             lastReceived=n;
             if(pendingKeys.Count==64)pendingKeys.Dequeue();
@@ -817,7 +987,7 @@ namespace BoneUp
         public void InputMouse(int dx, int dy, bool click)
         {
             if (!CanInput) return;
-            double n = Now();FinishUpStretch(n);catActionStart=0; InputMouseAt = lastInputAt = n;
+            double n = Now();FinishUpStretch(n);Brim.Interrupt(n);catActionStart=0; InputMouseAt = lastInputAt = n;
             InputMX = pointerSet?pointer.X*1.5:Math.Max(-1.5,Math.Min(1.5,InputMX+dx*.025));
             InputMY = pointerSet?pointer.Y*.7:Math.Max(-.7,Math.Min(.7,InputMY+dy*.015));
             if (click) InputClickAt = n;
@@ -834,10 +1004,14 @@ namespace BoneUp
             double n = Now();
             inputPose = CanAnimate && actName == null;
             Pose p = new Pose { plx = 24, ply = 26, prx = 30, pry = 26 };
-            if (!inputPose) { UpdateSmooth(n); return p; }
+            if (!inputPose) {
+                UpdateSmooth(n); Brim.Reset();gestureWasActive=false;
+                Groom=Wash=Lick=Yawn=IdleReach=SlowBlink=0;return p;
+            }
             AimPaw(p,false,StrokeAge(false,n),leftSlot); AimPaw(p,true,StrokeAge(true,n),rightSlot);
             p.look=0;
             UpdateSmooth(n);
+            UpdateBrim(n);
             CatIdle(p,n);
             return p;
         }
@@ -1007,6 +1181,7 @@ namespace BoneUp
         {
             if (!LOC.ContainsKey(sc)) return;
             WakeRendering();
+            if(Scene!=sc)Brim.Reset();
             Scene = sc; sceneSince = Now();
             if(sc!="lunch")propBowl=0;
             if(sc=="lunch") {FinishUpStretch(Now());ReleaseHeldKeys();pendingKeys.Clear();FloatingKeys.Clear();actName=null;catActionStart=0;InputMouseAt=0;}
@@ -1354,6 +1529,7 @@ namespace BoneUp
         /// Something inside a frame went wrong: drop whatever scripted bit was running so the cat never freezes.
         public void Recover()
         {
+            Brim.Reset();
             Commuting=false;trSteps = null; seatOv = null; Guests.Clear(); FxList.Clear(); actName = null;
             if(LOC[Scene]=="bed"){loc="bed";camX=0;fx=27;}
             catMode = loc == "desk" ? "seat" : loc == "bed" ? "bed" : "none";
@@ -1642,15 +1818,15 @@ namespace BoneUp
                 if (age < 0 || age > 1) continue;
                 // Leave the source key first, then drift beside the face.
                 double lane=k.Side<0?6.8:48.5;
-                double drift=1-Math.Pow(1-age,4.2);
-                double x=k.X+(lane-k.X)*drift, y=k.Y-(k.Y-21.5)*drift-8*age;
+                double drift=1-Math.Pow(1-age,3.45);
+                double x=k.X+(lane-k.X)*drift+k.Side*1.4*Math.Sin(age*Math.PI), y=k.Y-(k.Y-21.5)*drift-8*age;
                 // At most 24 live keys, matching CatSim's existing limit. Each key needs its
                 // own retained transform; sharing one would move all recorded drawings together.
                 if(slot==positions.Length)break;
                 if(positions[slot]==null){positions[slot]=new TranslateTransform();rotations[slot]=new RotateTransform();}
                 var position=positions[slot];var rotation=rotations[slot++];
                 position.X=x;position.Y=y;rotation.Angle=k.Side*(age*12-5);rotation.CenterX=x;rotation.CenterY=y;
-                dc.PushOpacity(Math.Min(1, (1-age) * 3));
+                dc.PushOpacity(Math.Min(1,Math.Min(age*14,(1-age)*3)));
                 dc.PushTransform(rotation);dc.PushTransform(position);
                 dc.DrawDrawing(Face(k.Text));
                 dc.Pop();dc.Pop();dc.Pop();
@@ -1663,7 +1839,7 @@ namespace BoneUp
     {
         public CatSim Sim; public double Unit=1; public bool Arms,HideDesk,HidePaws;
         public bool HandoverActor,FacingRight=true,HideBlink;
-        public double SidePose,ArchPose,ArchGather,TailArch,WalkPhase,WalkWeight,TalkPose;
+        public double SidePose,ArchPose,ArchGather,TailArch,WalkPhase,WalkWeight,TalkPose,DeskFold;
         public Point? LookOverride;
         DrawingContext d;
         static Brush B(string c){var b=new SolidColorBrush((Color)ColorConverter.ConvertFromString("#"+c));b.Freeze();return b;}
@@ -1710,7 +1886,7 @@ namespace BoneUp
             S(k,1);
             E(candy,66,17,17,8);
             L("M 60,16 L 58,20 M 68,15 L 66,19",2.6,rose);
-            if(joy>.47) L("M 30,2 Q 42,-14 54,2",6.5);
+            if(closeEyes>.78) L("M 30,2 Q 42,-14 54,2",6.5);
             else if(blink>.81) L("M 33,1 Q 41,4 50,1",5.8);
             else {
               T(42+k*(3*sway+gazeX*5),-2+5*work+3*gazeY+dip*4);
@@ -1721,7 +1897,7 @@ namespace BoneUp
             Pop();
           }
 
-          if(open>.18){
+          if(open>.08){
            T(0,8);S(1,open);
            G("M -10,0 C -10,25 10,25 10,0 L 0,-3Z",rose,4.3);
            E(candy,0,11.75,5.6,3.55);Pop(2);
@@ -1729,7 +1905,9 @@ namespace BoneUp
           L("M -15,5 Q -10,15 0,4 Q 10,15 15,5",4.6);Pop(2);
         }
         void Body(double walking=0){
-          T(0,256+Math.Min(9,Sim.NodY*7));R(sway*1.3+.12*(Sim.LeftEar+Sim.RightEar));S(1+.013*beat-.017*joy,1+.016*breath-.024*beat+.045*joy);T(0,-256);
+          T(Tip.Lean+shift,256+Tip.Neck+bow-raise+(1-brimWeight)*Math.Min(9,Sim.NodY*7));
+          R(Tip.Tilt+tilt+(1-brimWeight)*(sway*1.5+.085*(Sim.LeftEar+Sim.RightEar)));
+          S(1+.007*breath*(1-brimWeight),1+.016*breath);T(0,-256);
           string body="M -95,266 Q -108,253 -94,226 C -118,211 -120,177 -105,139 C -104,118 -100,66 -85,62 C -76,59 -56,77 -46,86 Q 0,73 46,86 C 65,69 78,58 87,62 C 101,68 104,116 105,139 C 122,181 116,211 94,226 Q 108,253 95,266 C 78,299 -78,299 -95,266 Z";
           if(walking>=1) body="M -94,226 C -118,211 -120,177 -105,139 C -104,118 -100,66 -85,62 C -76,59 -56,77 -46,86 Q 0,73 46,86 C 65,69 78,58 87,62 C 101,68 104,116 105,139 C 122,181 116,211 94,226 C 65,263 -65,263 -94,226 Z";
           Geometry silhouette=PathOf(body);
@@ -1766,59 +1944,98 @@ namespace BoneUp
               E(gold,-103,134,8,10,3.2);E(ink,-103,134,3.5,5.5);
           }else{Fruit();Face();}
           if(Sim.VisualPose.lick || Sim.MealLick>.1)E(candy,8,185+dip*31,5,6);
+          if(Sim.Lick>.01)E(candy,-4+4*sway,177+5*Sim.Lick,5,7*Sim.Lick);
           Pop(4);
         }
         void Tail(){
-          T(90,268);R(6*Sin(t*Math.PI*.58)+work*4-joy*5+Sim.TailAim*4-Sim.TailLift*2);
-          string s="M 0,4 C 38,10 43,-15 44,-37 C 44,-75 86,-79 91,-49 C 95,-30 74,-28 70,-42 C 65,-23 73,26 5,32 Z";
-          G(s,coat,5);
-          d.PushClip(PathOf(s));G("M 44,-35 Q 61,-50 72,-36 L 105,-21 L 105,-79 L 43,-83Z",milk);Pop();
-          G(s,null,5);Pop(2);
+          // Keep the base attached to the hip. The bend travels toward the tip.
+          double free=1-brimWeight;
+          double wave=Sin(t*1.84), late=Sin(t*1.84-.86);
+          double lift=Sim.TailLift+Reach*.85+Sim.Yawn*.55;
+          double dx=(wave*5+Sim.TailAim*5+work*3-6*lift)*free;
+          double dy=(late*7-14*lift+Sim.SwayX*3+Sim.MouseLean*5)*free;
+          T(90,268);R(Tip.Tail*brimWeight+free*(2.5*wave+Sim.TailAim*3-2*lift));
+          var curve=new StreamGeometry();
+          using(var g=curve.Open()){
+             g.BeginFigure(new Point(2,17),false,false);
+             g.BezierTo(new Point(73+dx*.35,20+dy*.18),new Point(41+dx,-44+dy*.54),new Point(61+dx,-52+dy),true,false);
+             g.BezierTo(new Point(69+dx,-58+dy),new Point(80+dx+late*3,-57+dy),new Point(81+dx+late*4,-46+dy),true,false);
+          }
+          d.DrawGeometry(null,P(ink,29),curve);d.DrawGeometry(null,P(coat,23),curve);
+          var tip=new StreamGeometry();
+          using(var g=tip.Open()){
+             g.BeginFigure(new Point(61+dx,-52+dy),false,false);
+             g.BezierTo(new Point(69+dx,-58+dy),new Point(80+dx+late*3,-57+dy),new Point(81+dx+late*4,-46+dy),true,false);
+          }
+          d.DrawGeometry(null,P(Boss?bone:milk,22.6),tip);Pop(2);
         }
+        // The dark side of the chest and the lifted leg share a silhouette.
+        // Draw all the outlines first, then merge the coat and rounded toes.
         void Paw(Point pos,int sign){
-          double x=(pos.X+.5-27.6)*8,y=(pos.Y+10)*8-36;
-          double a=Clamp((y-242)/32);
-          double width=18.6+1.2*a;
-          double lift=Ramp((248-y)/22);
-          y+=Math.Max(0,231-y)*.38;
-          double top=(Boss?232:226)-15*lift;
-          double root=x+(sign*41-x)*.7*(1-lift);
-          double grip=sign<0?Sim.MouseGrip:0;
-          root+=(-72-root)*grip;top-=12*grip;
-          y+=grip*2*Bell(CatSim.Now()-Sim.InputClickAt,80,65);
-          var limb=new StreamGeometry();
-          using(var path=limb.Open()){
-            double u=top+(y-top)*.37;
-            path.BeginFigure(new Point(root-17.8,top),true,false);
-            path.BezierTo(new Point(root-18-24*grip,u-16*grip),new Point(x-width+8*grip,y-13-17*grip),new Point(x-width,y),true,false);
-            path.BezierTo(new Point(x-width,y+21),new Point(x+width,y+21),new Point(x+width,y),true,false);
-            path.BezierTo(new Point(x+width+17*grip,y-13+8*grip),new Point(root+18-24*grip,u+14*grip),new Point(root+17.8,top),true,false);
-          }
-          d.DrawGeometry(Boss?bone:milk,P(ink,4.5),limb);
-          if(Boss && lift<1){
-              d.PushOpacity(1-lift);
-              // The dark sleeve and its gold button stop just short of the toes.
-              T(root,top);G("M -17.8,1 Q 0,-17 17.8,1",charcoal,4.5);Pop();
-              d.PushClip(limb);
-              T(x,y);R(grip*64);
-              G("M -185,-160 L 185,-160 L 185,-11 Q 0,-5 -185,-11 Z",charcoal);
-              L("M -26,-10 Q 0,-5 26,-10",3.3);
-              if(y-top>31)E(gold,sign*9,-16,2.8,2.8);
-              Pop(4);
-          }
-          if(lift>.001){
-           d.PushOpacity(lift);T(root,top);G("M -17.8,0 C -17.8,-19 17.8,-19 17.8,0",Boss?bone:milk,4.5);Pop(2);
-          }
-          T(x,y);R(-sign*4+42*grip);S(1+a*.04,1-.055*a);
-          L("M -6,14.4 Q -8,10 -6,7 M 6,14.4 Q 4,10 6,7",3.1);
-          Pop(3);
+            double x=sign*(pos.X+.5-27.6)*8,y=(pos.Y+10)*8-36;
+            double grip=sign<0?Ramp((x-95)/33)*Sim.MouseGrip:0;
+            double groom=sign<0?Ramp((242-y)/34)*Ramp(Sim.Groom/.56):0;
+            double hat=sign<0?Tip.Lift:0;
+            double arc=Sin(Math.PI*hat);
+            if(hat>0){
+                Point brim=Tip.Contact();
+                x+=(7-brim.X-x)*hat+41*arc*(1-grip);
+                y+=(brim.Y-1-y)*hat-8*arc+Tip.PawBob;
+            }
+            double fold=Ramp(hat/.75),up=Clamp(groom+fold);
+            double reach=Reach,click=grip*Bell(CatSim.Now()-Sim.InputClickAt,55,48);
+            y+=2.6*click;
+            double outside=Ramp((x-26)/77);
+            double shiftX=sign*(Sim.LeanToKey*10+Sim.ShoulderX*5+Sim.BodyLean*4+Sim.SwayX*2-14*Sim.MouseLean+Tip.Lean);
+            double sx=52+outside*22+shiftX+4*reach;
+            sx+=(66+shiftX-sx)*up;
+            double sy=238+reach*12+7*Sim.ReachToKey-12*grip-5*Sim.FreshLift-2*Sim.Breath+Tip.Neck;
+            sy-=up*(3+21*fold);
+            double dx=x-sx,dy=y-sy;
+            double r=21.1+1.6*Clamp(click+reach)-1.7*up;
+            double h=17.6+up*1.4-click;
+            double roll=Math.Atan2(dx,Math.Max(36,dy))*7+grip*11;
+            roll+=(202+9*groom-12*Sim.Wash-roll)*up;
+            Point root=new Point(sx,sy),toe=new Point(x,y);
+            Point elbow=new Point(sx+dx*.36+5+6*reach+grip*9,sy+dy*.32-1-grip*7);
+            Point wrist=new Point(x-dx*.16,y-dy*.42-3);
+            elbow+=new Vector((sx+32+15*fold-elbow.X)*up,(sy+18-8*fold-elbow.Y)*up);
+            wrist+=new Vector((x+16+18*fold-wrist.X)*up,(y+25+18*fold-wrist.Y)*up);
+            var leg=new StreamGeometry();
+            using(var g=leg.Open()){
+                g.BeginFigure(root,false,false);
+                g.BezierTo(elbow,wrist,toe,true,false);
+            }
+            S(sign,1);
+            Brush fur=Boss?bone:milk;
+            // Keep the upper body open at the shoulder. No circular joint on the lapel.
+            d.DrawGeometry(null,P(ink,44.5),leg);
+            T(x,y);R(-roll);
+            E(ink,0,0,r+2.4,h+2.4);Pop(2);
+            d.DrawGeometry(null,P(Boss?charcoal:milk,37),leg);
+            E(Boss?charcoal:milk,sx,sy,22.1,20.4);
+            // Blend the cream marking into the leg, in the direction the paw is pointing.
+            double start=.76+.115*up;
+            Point b=root+(elbow-root)*start,c=elbow+(wrist-elbow)*start,e=wrist+(toe-wrist)*start;
+            Point h1=b+(c-b)*start,h2=c+(e-c)*start;
+            Point mark=h1+(h2-h1)*start;
+            var sock=new StreamGeometry();
+            using(var g=sock.Open()){g.BeginFigure(mark,false,false);g.BezierTo(h2,e,toe,true,false);}
+            d.DrawGeometry(null,P(fur,35.8),sock);
+            T(x,y);R(-roll);
+            E(fur,0,0,r-1.65,h-1.65);
+            T(0,h-1.65);
+            double toes=Math.Pow(2*up-1,2);
+            if(toes>.025){d.PushOpacity(toes);L("M -6,0 Q -8,-3 -6,-6 M 6,0 Q 4,-3 6,-6",2.8,ink);Pop();}
+            Pop(4);
         }
 
 
         static readonly Brush burgundy=B("AD3545"), charcoal=B("393442"), ribbon=B("C04346"), scar=B("DE7464"), amber=B("FFC862"), lapel=B("635A6C"), bone=B("FFF3DB");
         bool Boss {get{return Sim.Gender!="dango";}}
         void Hat(){
-            T(-8+2*sway,81-bounce*5); R(-10-2*sway+beat*2);
+            T(-8+2*sway,81+beat*3-bounce*4+Tip.HatDrop+Reach*4);
+            R(-10-2*sway+beat*1.6+Tip.HatAngle+1.2*Sim.FollowThrough);
             G("M -44,-5 L -36,-48 C -34,-61 -18,-50 -3,-50 C 9,-50 29,-63 33,-49 L 44,-3 Z",charcoal,5);
             G("M -40,-29 Q 2,-20 39,-29 L 42,-9 Q 1,-1 -43,-10 Z",burgundy,3);
             G("M -62,-11 Q -36,-6 0,-8 Q 41,-8 61,-15 C 70,-17 71,-8 63,-4 C 38,8 -37,9 -63,-1 Q -71,-8 -62,-11 Z",coat,4.6);
@@ -1827,19 +2044,21 @@ namespace BoneUp
             Pop(2);
         }
         void BossFace(){
-            T(4*sway,163+beat*3-3*breath-joy*2+dip*31+gazeY*2); R(1.7*sway);
+            double peek=Tip.Peek,grin=Tip.Grin;
+            T(4*sway+4*peek,163+beat*2-(3-brimWeight)*breath+4*Reach+dip*31+gazeY*2+6*Tip.Bow); R(1.25*sway+1.6*peek);
             // A single stylised notch, interrupted by the lid.
             G("M 66,-47 L 57,-18 L 61,-19 L 31,34 L 39,5 L 34,6 Z",scar);
             for(int side=-1;side<=1;side+=2){
                 S(side,1);
                 E(peach,72,16,12,5);
                 L("M 98,10 L 123,3 M 99,21 L 124,23",4.6);
-                T(43,-1+work*3);
-                if(joy>.46 || blink>.8) {
-                    if(joy>.46)L("M -15,1 Q 1,-12 15,-2",6);
+                T(43-2.4*Math.Max(0,side*sway),-1+work*2-(side==1?3:0)*peek);
+                if(peek>0)R((side==1?12:6)*peek);
+                if(blink>.87) {
+                    if(closeEyes>.72)L("M -15,1 Q 1,-12 15,-2",6);
                     else L("M -13,1 Q 0,6 15,-3",5.5);
                 } else {
-                    S(1,Math.Max(.08,1-blink));
+                    S(1,Math.Max(.08,(1-blink)*(1+(side==1?.21:-.11)*peek)));
                     const string lid="M -16,-2 C -15,15 13,17 15,-9 Z";
                     G(lid,amber,3.6);
                     d.PushClip(PathOf(lid));
@@ -1847,16 +2066,18 @@ namespace BoneUp
                     L("M -17,-2 Q -1,-4 19,-10",5.3);
                     Pop();
                 }
-                Pop(2);
+                Pop(peek>0?3:2);
             }
             G("M -6,4 Q 0,2 6,4 L 0,9 Z",ink,2.8);
-            if(open>.2){
+            if(open>.08){
                 T(0,12);S(1,open);
                 G("M -13,0 Q -2,30 14,-3 Z",rose,3.9);
                 Pop(2);
             }
+            if(grin>0){T(0,10);R(-10*grin);S(1+.19*grin,1+.13*grin);T(0,-10);}
             G("M 7,13 L 12,22 L 17,9 Z",milk,2.65);
             L("M -14,14 Q -6,15 0,10 Q 12,17 22,6",4.6);
+            if(grin>0)Pop(4);
             Pop(2);
         }
         void Suit(){
@@ -1908,34 +2129,58 @@ namespace BoneUp
             }
             d.DrawDrawing(keyboardDrawing);
             Point m=Sim.MousePosition;
-            T((m.X-27.6)*8,m.Y*8-36);
+            T((m.X-27.6)*8,m.Y*8-36+2*Bell(CatSim.Now()-Sim.InputClickAt,55,48));
             E(shadow,0,22,25,7);R(14);
             G("M -19,2 C -19,-31 19,-33 19,2 C 19,31 -19,31 -19,2Z",milk,4.2);
             L("M 0,9 L 0,20",2.3);Rect(candy,-3.5,4,7,10,3,P(ink,2.2));Pop(2);
         }
 
         double gazeX,gazeY,lastPaint,dip,open;
+        double pointerX,pointerY,brimWeight;
+        double bow,raise,tilt,shift,closeEyes;
+        double Reach {get{return Math.Max(Sim.Stretch,Sim.IdleReach);}}
+        BrimMotion Tip {get{return Sim.Brim;}}
         void ReadPose(double now){
             t=now/1000;
             double dt=Math.Min(.12,Math.Max(.001,(now-lastPaint)/1000));lastPaint=now;
             Point look=LookOverride??Sim.EyeTarget;
-            double follow=1-Math.Exp(-dt/.13);
-            gazeX+=(look.X-gazeX)*follow;gazeY+=(look.Y-gazeY)*follow;
-            double l=Sim.KeyAge(false,now),r=Sim.KeyAge(true,now);
-            beat=Math.Max(Bell(l,160,83),Bell(r,160,83));
-            bounce=.66*Math.Max(Bell(l,299,106),Bell(r,299,106))+Sim.FreshLift;
-            work=1-Ramp((Math.Min(l,r)-230)/360);
+            double follow=1-Math.Exp(-dt/.085);
+            pointerX+=(look.X-pointerX)*follow;pointerY+=(look.Y-pointerY)*follow;
+            brimWeight=Tip.Weight;
+            gazeX=pointerX+(Tip.LookX-pointerX)*brimWeight;
+            gazeY=pointerY+(Tip.LookY-pointerY)*brimWeight;
+            beat=Sim.StrokeWeight;
+            bounce=Sim.FollowThrough*.84+Sim.FreshLift;
+            work=Sim.Activity;
             breath=Sim.Breath;
             joy=Math.Max(Sim.Stretch,Sim.FreshLift);
+            double desk=Sim.VisualMode=="seat" && !Sim.NoonPose && !HandoverActor ? 1-brimWeight:0;
+            double reach=Reach;
+            bow=desk*(7*Sim.ReachToKey+23*reach+11*Sim.Groom+5*Sim.Lick+3*beat-1.5*Sim.FollowThrough);
+            raise=desk*(10*Sim.FreshLift+13*Sim.Yawn);
+            tilt=desk*(-4*Sim.Groom+7*Sim.Wash-4*Sim.Yawn+2.1*Sim.SwayX-1.5*Sim.MouseLean
+                +2.2*reach-2.4*Sim.FreshLift);
+            shift=desk*(10*Sim.LeanToKey+5*Sim.ShoulderX+4*Sim.BodyLean+4*Sim.NodX-5*Sim.Groom+7*Sim.Wash);
+            gazeX+=desk*(-.38*Sim.Groom-.27*Sim.Wash);
+            gazeY+=desk*(.64*Sim.Groom+.5*work+.38*reach);
             dip=Sim.NoonPose?Sim.MealLower:0;
             double phase=now%5200;
             blink=HideBlink?0:Bell(phase,3700,74);
             if(Sim.NoonPose)blink=Math.Max(blink,Math.Max(Sim.NapMix,Sim.MealGulp));
             else if(Sim.VisualPose.blink&&Sim.Level>=1)blink=1;
             else if(Sim.VisualPose.half)blink=Math.Max(blink,.38);
-            if(Sim.VisualPose.happy)joy=Math.Max(joy,.78);
+            blink=Math.Max(blink,desk*Math.Max(Math.Max(Sim.Yawn,Sim.SlowBlink),Math.Max(.39*Sim.Groom+.57*Sim.Wash,.68*Sim.IdleReach)));
+            closeEyes=Ramp((joy-.24)/.44);
+            blink=Math.Max(blink,closeEyes);
+            if(Sim.VisualPose.happy){joy=Math.Max(joy,.78);closeEyes=blink=1;}
             sway=Sim.ShoulderX+Sim.SwayX*1.6+Sim.NodX+gazeX*.6+Sin(t*1.63)*.16;
+            if(brimWeight>0){
+                breath+=(Tip.Breath-breath)*brimWeight;
+                blink+=(Tip.Blink-blink)*brimWeight;
+                sway=sway*(1-brimWeight)+Tip.Sway;
+            }
             open=Math.Max(joy,Math.Max(TalkPose,Sim.NoonPose?Sim.MealChew*dip:Sim.VisualPose.jaw>0?.76:0));
+            open=Math.Max(open,Math.Max(Sim.Yawn,Sim.Lick*.68));
             if(!Boss&&!Sim.NoonPose)open=Math.Max(open,.51*Bell(now%11400,5000,390));
         }
         static readonly Dictionary<string,DrawingImage> icons=new Dictionary<string,DrawingImage>();
@@ -1954,8 +2199,11 @@ namespace BoneUp
         }
         void FrontPaws(){
             Pose pose=Sim.VisualPose;
-            Paw(Sim.SmoothInput?Sim.SmoothLeft:new Point(pose.plx,pose.ply),-1);
-            Paw(Sim.SmoothInput?Sim.SmoothRight:new Point(pose.prx,pose.pry),1);
+            Point left=Sim.SmoothInput||Sim.Commuting?Sim.SmoothLeft:new Point(pose.plx,pose.ply);
+            Point right=Sim.SmoothInput||Sim.Commuting?Sim.SmoothRight:new Point(pose.prx,pose.pry);
+            if(left.Y>right.Y){Paw(right,1);Paw(left,-1);}
+            else {Paw(left,-1);Paw(right,1);}
+            if(Tip.Gleam>.01)Star(136+4*Tip.Peek,123-10*Tip.Peek,Tip.Gleam*.94,10);
         }
         void Noon(){
             double meal=Sim.MealMix,nap=Sim.NapMix,amount=meal+nap;
@@ -2014,8 +2262,17 @@ namespace BoneUp
                     ReadPose(now);dc.PushClip(stage);Noon();Pop();
                 } else if(Arms){
                     T(-Sim.VisualCamera*8,0);
-                    if(!HideDesk && Sim.VisualCamera<56)Board();
-                    if(Sim.VisualMode=="seat"&&!HidePaws)FrontPaws();
+                    if(!HideDesk && Sim.VisualCamera<56){
+                        double fold=Sim.Commuting?Sim.CommuteSide:DeskFold;
+                        if(fold<1){
+                            if(fold>0){T(0,354);S(1-.1*fold,1-.74*fold);T(0,-354);dc.PushOpacity(1-Ramp(fold));}
+                            Board();if(fold>0)Pop(4);
+                        }
+                    }
+                    if(Sim.Commuting||HidePaws) {
+                        double visibility=1-Ramp(((Sim.Commuting?Sim.CommuteSide:DeskFold)-.03)/.37);
+                        if(visibility>0){dc.PushOpacity(visibility);FrontPaws();Pop();}
+                    } else if(Sim.VisualMode=="seat")FrontPaws();
                     Pop();
                 } else if(Sim.VisualMode!="none"){
                     ReadPose(now);
@@ -2038,7 +2295,7 @@ namespace BoneUp
             if(!grounded) {
                 // Weight the spine and shoulders; planted paws never inherit the body's sway.
                 double weight=Math.Max(0,Math.Min(1,(40-py)/17));
-                py+=weight*(ArchGather*.65+WalkWeight*(Math.Cos(WalkPhase*2-.35)*.25+Math.Sin(WalkPhase-.3)*(px-25)*.025));
+                py+=weight*(ArchGather*.65+WalkWeight*(Math.Cos(WalkPhase*2-.35)*.35+Math.Sin(WalkPhase-.3)*(px-25)*.055));
                 px+=weight*Math.Sin(WalkPhase-.25)*WalkWeight*.22;
             }
             if(!FacingRight)px=54.8-px;
@@ -2061,25 +2318,32 @@ namespace BoneUp
         void HandoverLeg(DrawingContext dc,bool front,bool far) {
             Point step=HandoverStep(WalkPhase,front,far);
             double direction=FacingRight?1:-1;
-            double stride=step.X*WalkWeight*direction,lift=step.Y*WalkWeight;
+            double stride=step.X*WalkWeight,lift=step.Y*WalkWeight;
             double px=front?32.3:17.7,offset=far?1.9:0,spread=(front?.65:-.65)*ArchPose;
             bool seatedRight=front==FacingRight;
             Point root=HandoverPoint(seatedRight?31.5:23.3,29,px,31.8-ArchPose*.6);
             Point foot=HandoverPoint(seatedRight?32.3:22.5,40,px+stride+offset+spread,40-lift,true);
-            double bend=direction*(front?-1.3:2.2)*SidePose*(1+lift*.13);
+            double bend=direction*(front?-1.45:2.1)*SidePose*(1+lift*.26);
+            double pad=lift*.24;
             var g=new StreamGeometry();using(var c=g.Open()) {
                 c.BeginFigure(root,false,false);
-                c.BezierTo(new Point(root.X+bend,root.Y+4.2),new Point(foot.X+bend*.65,foot.Y-3.2),foot,true,false);
+                c.BezierTo(new Point(root.X+bend,root.Y+4.2),new Point(foot.X+bend*.65-direction*pad,foot.Y-2.35),foot,true,false);
             }
-            dc.PushOpacity(far?SidePose*.7:1);dc.DrawGeometry(null,P(ink,3.8),g);dc.DrawGeometry(null,P(far?sand:milk,2.9),g);dc.DrawEllipse(far?sand:milk,null,foot,1.42,1.32);dc.Pop();
+            dc.PushOpacity(Ramp(SidePose/.55)*(far?SidePose*.94:1));
+            dc.DrawGeometry(null,P(ink,4.05),g);
+            dc.DrawGeometry(null,P(far?coat:Boss?charcoal:milk,3.0),g);
+            dc.DrawEllipse(far?sand:Boss?bone:milk,P(ink,.47),new Point(foot.X+direction*.43*SidePose,foot.Y),1.93,1.32);
+            dc.Pop();
         }
         void DrawHandover(DrawingContext dc,double now) {
-            double tailSway=Math.Sin(WalkPhase-.9)*WalkWeight;
+            double tailSway=Math.Sin(WalkPhase-.9)*WalkWeight+Math.Sin(t*3.7)*.39;
+            double tipLag=Math.Sin(WalkPhase-1.52)*WalkWeight*.96+Math.Sin(t*3.7-.75)*.68;
             var tail=new StreamGeometry();using(var g=tail.Open()) {
                 g.BeginFigure(HandoverPoint(34,37.8,16,29),false,false);
                 g.BezierTo(HandoverPoint(40,39,10,30-TailArch*6+tailSway*.3),HandoverPoint(39,32,10.5+tailSway*.5,19-TailArch*4),
-                    HandoverPoint(43,33,7.5+tailSway*1.1,21-TailArch*6+Math.Sin(WalkPhase-1.2)*WalkWeight*.65),true,false);
+                    HandoverPoint(43,33,7.5+tipLag*1.9,21-TailArch*6+tipLag*1.45),true,false);
             }dc.DrawGeometry(null,P(ink,3.7),tail);dc.DrawGeometry(null,P(coat,2.55),tail);
+            dc.DrawEllipse(Boss?bone:milk,null,HandoverPoint(43,33,7.5+tipLag*1.9,21-TailArch*6+tipLag*1.45),1.25,1.25);
             HandoverLeg(dc,false,true);HandoverLeg(dc,true,true);
             HandoverLeg(dc,false,false);HandoverLeg(dc,true,false);
             var body=new StreamGeometry();using(var g=body.Open()) {
@@ -2089,19 +2353,15 @@ namespace BoneUp
                 HandoverCurve(g,32.5,41,36.5,39.7,36.6,35.8,23,37,29,37,32.4,34);
                 HandoverCurve(g,36.9,31.8,33.8,28,33,23.4,35,28,35.5,25,32.5,22.8);
             }
-            dc.DrawGeometry(Boss?charcoal:coat,P(ink,.54),body);
+            dc.DrawGeometry(Boss?charcoal:milk,P(ink,.54),body);
             double direction=FacingRight?1:-1;
             Point neck=Sim.BodyPoint(27.4,24);
-            dc.PushTransform(new TranslateTransform((neck.X-27.4+Math.Max(-.18,Math.Min(.18,Sim.NodX)))*(1-SidePose)+direction*(HandoverActor?4.6:7.1)*SidePose,
-                (neck.Y-24+.8+Math.Max(-.25,Math.Min(1.1,Sim.NodY+Sim.VisualPose.headBob)))*(1-SidePose)+SidePose*(1.3+ArchPose*.9+ArchGather*.45+Math.Cos(WalkPhase*2-.65)*WalkWeight*.24)+TalkPose*.23));
-            dc.PushTransform(new ScaleTransform(1-.23*SidePose,1-.10*SidePose,27.4,20));
-            dc.PushTransform(new RotateTransform(direction*(ArchPose*3+Math.Sin(WalkPhase-.55)*WalkWeight*.9)*SidePose,27.4,24));
-            T(27.6,4.5+SidePose*1.5);S(.125-.009*SidePose,.125-.022*SidePose);
+            dc.PushTransform(new TranslateTransform((neck.X-27.4+Math.Max(-.18,Math.Min(.18,Sim.NodX)))*(1-SidePose)+direction*((HandoverActor?4.15-ArchGather*.9:6.4)+.31*Math.Sin(WalkPhase-.64)*WalkWeight)*SidePose,
+                (neck.Y-24+.8+Math.Max(-.25,Math.Min(1.1,Sim.NodY+Sim.VisualPose.headBob)))*(1-SidePose)+SidePose*(1.72+ArchPose*1.35+ArchGather*.52+(Math.Cos(WalkPhase*2-.96)*.33+Math.Sin(WalkPhase-.88)*.28)*WalkWeight)+TalkPose*.23));
+            dc.PushTransform(new ScaleTransform(1-.14*SidePose,1-.14*SidePose,27.4,20));
+            dc.PushTransform(new RotateTransform(direction*(ArchPose*3+Math.Sin(WalkPhase-.55)*WalkWeight*1.75)*SidePose,27.4,24));
+            T(27.6,4.5+SidePose*1.5);S(.125-.016*SidePose,.125-.016*SidePose);
             Body(SidePose);Pop(2);dc.Pop();dc.Pop();dc.Pop();
-            if(SidePose<1) {
-                dc.PushOpacity(1-SidePose);
-                T(27.6,4.5);S(.125,.125);FrontPaws();Pop(3);
-            }
         }
     }
     public class CatWindow : Window
@@ -2283,6 +2543,7 @@ namespace BoneUp
             if(HandoverRunning){pendingBreed=breed==handoverTarget?null:breed;return;}
             if(breed==Sim.Gender)return;
             if(!CanHandover){Sim.Gender=breed;return;}
+            Sim.Brim.Reset();
             handoverTarget=breed;handoverStarted=CatSim.Now();handoverCues=0;
             departingCat=NewHandoverActor(Sim.Gender);departingCat.FacingRight=false;
             incomingCat=NewHandoverActor(breed);
@@ -2304,7 +2565,9 @@ namespace BoneUp
             s.SmoothLeft=Sim.SmoothLeft;s.SmoothRight=Sim.SmoothRight;
             s.LeftEar=Sim.LeftEar*(1-side)-tailArch*9;s.RightEar=Sim.RightEar*(1-side)+tailArch*9;
             actor.SidePose=side;actor.ArchPose=arch;actor.ArchGather=gather;actor.TailArch=tailArch;actor.WalkWeight=walk;actor.WalkPhase=phase;
-            actor.TalkPose=talking?Math.Pow(Math.Sin(time*19.8),2):0;s.VisualPose.jaw=actor.TalkPose>.08?1:0;
+            double phrase=time<2.86?time-1.9:time-2.95;
+            actor.TalkPose=talking?HandoverEase(phrase/.09)*(1-HandoverEase((phrase-.61)/.19))*(.15+.82*Math.Pow(Math.Sin(phrase*12.1),2)):0;
+            s.VisualPose.jaw=0;
             actor.LookOverride=new Point((actor.FacingRight?1:-1)*side*.85+Sim.EyeTarget.X*(1-side),Sim.EyeTarget.Y*(1-side));
         }
         void PlaceHandoverActor(FluidPetView actor,double center,double scale)
@@ -2320,6 +2583,7 @@ namespace BoneUp
             double t=Math.Max(0,(now-handoverStarted)/1000);
             if(t>=6.25){EndHandover(true);return;}
             double aside=HandoverEase(t/.95),arrive=HandoverEase(t/1.5);
+            fluidArms.DeskFold=HandoverEase((t-.09)/.63)*(1-HandoverEase((t-5.31)/.74));
             double arch=HandoverEase((t-1.4)/.7)*(1-HandoverEase((t-3.45)/.75));
             double oldArch=HandoverEase((t-1.55)/.7)*(1-HandoverEase((t-3.35)/.7));
             double gather=HandoverEase((t-1.15)/.5)*(1-HandoverEase((t-3.55)/.8));
@@ -2330,13 +2594,13 @@ namespace BoneUp
             double oldWalk=t<.95?HandoverEase(t/.18)*(1-HandoverEase((t-.72)/.23)):HandoverEase((t-4.2)/.18)*(1-HandoverEase((t-5.35)/.3));
             double newWalk=t<1.5?HandoverEase(t/.18)*(1-HandoverEase((t-1.2)/.3)):HandoverEase((t-4.3)/.18)*(1-HandoverEase((t-5.45)/.3));
             // Phase follows distance, so accelerating, slowing and stopping do not produce treadmill feet.
-            double oldDistance=13.1*aside+35*leave,newDistance=31.5*arrive+12.9*approach;
+            double oldDistance=13.9*aside+35*leave,newDistance=30.7*arrive+13.7*approach;
             double phasePerUnit=Math.PI*2/(16*.82);
             bool newTalk=t>=1.9&&t<2.7,oldTalk=t>=2.95&&t<3.75;
             CopyHandoverMotion(departingCat,oldSide,oldArch,gather,tailArch,oldWalk,oldDistance*phasePerUnit,oldTalk,t);
             CopyHandoverMotion(incomingCat,1-sit,arch,gather,tailArch,newWalk,newDistance*phasePerUnit+.6,newTalk,t);
-            PlaceHandoverActor(departingCat,27.4+13.1*aside+35*leave,1-.18*aside);
-            PlaceHandoverActor(incomingCat,-17+31.5*arrive+12.9*approach,.82+.18*HandoverEase((t-5.05)/1.0));
+            PlaceHandoverActor(departingCat,27.4+13.9*aside+35*leave,1-.18*aside);
+            PlaceHandoverActor(incomingCat,-17+30.7*arrive+13.7*approach,.82+.18*HandoverEase((t-5.05)/1.0));
             departingCat.Opacity=1-HandoverEase((t-5.1)/.4);
             double join=HandoverEase((t-6.0)/.25);
             incomingCat.Opacity=1-join;
@@ -2362,7 +2626,7 @@ namespace BoneUp
             Sim.Gender=playPending?handoverTarget:pendingBreed??handoverTarget;
             plate.Children.Remove(departingCat);plate.Children.Remove(incomingCat);
             departingCat=null;incomingCat=null;handoverTarget=null;pendingBreed=null;
-            handoverCaption.Visibility=Visibility.Collapsed;fluidBody.Opacity=1;fluidArms.HidePaws=false;
+            handoverCaption.Visibility=Visibility.Collapsed;fluidBody.Opacity=1;fluidArms.HidePaws=false;fluidArms.DeskFold=0;
             fluidBody.InvalidateVisual();fluidArms.InvalidateVisual();
             if(playPending && next!=null && next!=Sim.Gender)ChangeBreed(next);
         }
@@ -2682,6 +2946,7 @@ namespace BoneUp
                 Sim.PointerAnchorX=anchor.X;Sim.PointerAnchorY=anchor.Y;
                 input.Poll(Sim, down || dragging || IsMouseOver || app.PetMenuOpen);
             }
+            Sim.BrimBlocked=HandoverRunning || dragging || down || app.PetMenuOpen;
             Sim.ShowKeyNames = app.Config.ShowKeyNames;
             try { Sim.Frame(); } catch (Exception) { Sim.Recover(); }
             if(Sim.FloatingKeys.Count>0 || keysDirty){keyCaps.InvalidateVisual();keysDirty=Sim.FloatingKeys.Count>0;}
